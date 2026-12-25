@@ -48,6 +48,16 @@ public class TowerLayoutTests
     }
 
     [Fact]
+    public void Small_blocks_for_the_mini_tower_keep_the_same_proportions()
+    {
+        var blocks = TowerLayout.Compute(2, 44, 68, blockHeight: 8);
+        Assert.Equal(8, blocks[0].Height);
+        double gap = 8 * TowerLayout.Gap / TowerLayout.BlockHeight;
+        Assert.Equal(68 - 2 * 8 - gap, blocks[1].Y, 6);
+        Assert.Equal(44 * TowerLayout.WidthFraction, blocks[0].Width, 6);
+    }
+
+    [Fact]
     public void The_same_count_always_gives_the_same_tower_and_adding_a_block_keeps_the_rest()
     {
         var five = TowerLayout.Compute(5, W, H);

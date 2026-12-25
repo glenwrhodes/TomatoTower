@@ -20,6 +20,8 @@ public sealed class MainViewModel : ObservableObject
     string _towerCaption = "";
     IReadOnlyList<double> _towerBlocks = [];
     bool _isAnimating;
+    bool _isRunning;
+    bool _isMini;
 
     /// <param name="clock">Drives the timer and decides what "today" is.</param>
     /// <param name="animationClock">Drives block drops. The same clock in the real app; in
@@ -34,6 +36,8 @@ public sealed class MainViewModel : ObservableObject
         _log.SessionAdded += (_, session) => _dropStartedAt[session] = _animationClock.UtcNow;
         ToggleCommand = new RelayCommand(() => { _timer.Toggle(); Refresh(); });
         SkipCommand = new RelayCommand(() => { _timer.Skip(); Refresh(); });
+        ShowMiniCommand = new RelayCommand(() => IsMini = true);
+        ShowMainCommand = new RelayCommand(() => IsMini = false);
         Refresh();
     }
 
@@ -73,9 +77,19 @@ public sealed class MainViewModel : ObservableObject
 
     public string TowerCaption { get => _towerCaption; private set => Set(ref _towerCaption, value); }
 
+    /// <summary>Drives the play/pause icon in the mini window.</summary>
+    public bool IsRunning { get => _isRunning; private set => Set(ref _isRunning, value); }
+
+    /// <summary>True when the small always-on-top window is showing instead of the main one.</summary>
+    public bool IsMini { get => _isMini; private set => Set(ref _isMini, value); }
+
     public ICommand ToggleCommand { get; }
 
     public ICommand SkipCommand { get; }
+
+    public ICommand ShowMiniCommand { get; }
+
+    public ICommand ShowMainCommand { get; }
 
     public string CopyrightText { get; } =
         typeof(MainViewModel).Assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright
@@ -99,6 +113,7 @@ public sealed class MainViewModel : ObservableObject
             TimerState.Paused => "Resume",
             _ => "Start",
         };
+        IsRunning = _timer.IsRunning;
         RefreshTower();
     }
 

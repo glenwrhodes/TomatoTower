@@ -10,8 +10,9 @@ namespace TomatoTower.App.Views;
 /// Every other block is drawn a shade lighter so the courses read as separate blocks.</summary>
 public sealed class TowerView : FrameworkElement
 {
-    /// <summary>How far above the tower area a dropping block starts, in layout units.</summary>
-    const double DropStartAboveArea = 24;
+    public static readonly DependencyProperty BlockHeightProperty = DependencyProperty.Register(
+        nameof(BlockHeight), typeof(double), typeof(TowerView),
+        new FrameworkPropertyMetadata(TowerLayout.BlockHeight, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty BlocksProperty = DependencyProperty.Register(
         nameof(Blocks), typeof(IReadOnlyList<double>), typeof(TowerView),
@@ -33,21 +34,29 @@ public sealed class TowerView : FrameworkElement
         set => SetValue(FillProperty, value);
     }
 
+    /// <summary>Full-size block height in layout units (smaller for the mini window's tower).</summary>
+    public double BlockHeight
+    {
+        get => (double)GetValue(BlockHeightProperty);
+        set => SetValue(BlockHeightProperty, value);
+    }
+
     protected override void OnRender(DrawingContext dc)
     {
         var ages = Blocks ?? [];
-        var layout = TowerLayout.Compute(ages.Count, ActualWidth, ActualHeight);
+        var layout = TowerLayout.Compute(ages.Count, ActualWidth, ActualHeight, BlockHeight);
+        double dropStartAboveArea = BlockHeight * 0.6;   // a dropping block starts just above the area
         for (int i = 0; i < layout.Count; i++)
         {
             var b = layout[i];
             double age = ages[i];
             var pose = double.IsPositiveInfinity(age)
                 ? DropPose.Rest
-                : DropAnimation.At(TimeSpan.FromSeconds(age), fallDistance: b.Y + b.Height + DropStartAboveArea);
+                : DropAnimation.At(TimeSpan.FromSeconds(age), fallDistance: b.Y + b.Height + dropStartAboveArea);
             if (pose.Opacity <= 0) continue;
 
             double opacity = pose.Opacity * (i % 2 == 1 ? 0.8 : 1);
-            double radius = Math.Min(6, b.Height / 3);
+            double radius = Math.Min(BlockHeight * 0.15, b.Height / 3);
             bool moving = pose != DropPose.Rest;
 
             if (moving)

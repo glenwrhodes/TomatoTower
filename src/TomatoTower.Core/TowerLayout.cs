@@ -16,12 +16,15 @@ public static class TowerLayout
     /// <summary>Sideways nudges, as fractions of the area width, repeating every 8 blocks.</summary>
     static readonly double[] Nudges = [0, 0.035, -0.025, 0.02, -0.04, 0.03, -0.01, 0.015];
 
-    public static IReadOnlyList<BlockRect> Compute(int count, double areaWidth, double areaHeight)
+    /// <param name="blockHeight">Full-size block height; the gap between blocks scales with it
+    /// (the mini window's tiny tower uses small blocks).</param>
+    public static IReadOnlyList<BlockRect> Compute(int count, double areaWidth, double areaHeight,
+                                                   double blockHeight = BlockHeight)
     {
-        if (count <= 0 || areaWidth <= 0 || areaHeight <= 0) return [];
+        if (count <= 0 || areaWidth <= 0 || areaHeight <= 0 || blockHeight <= 0) return [];
 
-        double blockHeight = BlockHeight, gap = Gap;
-        double naturalHeight = count * BlockHeight + (count - 1) * Gap;
+        double gap = blockHeight * (Gap / BlockHeight);
+        double naturalHeight = count * blockHeight + (count - 1) * gap;
         if (naturalHeight > areaHeight)
         {
             double scale = areaHeight / naturalHeight;

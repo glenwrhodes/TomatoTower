@@ -101,6 +101,100 @@
         </Setter>
     </Style>
 
+    <!-- Small outlined chip (e.g. "Mini" in the main window's corner). -->
+    <Style x:Key="ChipButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource TomatoBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource TomatoBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Chip" CornerRadius="18" BorderThickness="2" Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chip" Property="Opacity" Value="0.8" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Chip" Property="Opacity" Value="0.6" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Chip" Property="BorderThickness" Value="3" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Round icon button: Background fills the circle, Foreground colours the glyph (a Path
+         whose Fill binds to the button's Foreground). Width sets the size. -->
+    <Style x:Key="IconButton" TargetType="Button">
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="{Binding Width, RelativeSource={RelativeSource Self}}" />
+        <Setter Property="Background" Value="{StaticResource TomatoBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource CreamBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Ellipse x:Name="Disc" Fill="{TemplateBinding Background}"
+                                 Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" />
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Disc" Property="Opacity" Value="0.85" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Disc" Property="Opacity" Value="0.7" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Disc" Property="StrokeThickness" Value="3" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Geometry x:Key="PlayGlyph">M 0,0 L 13,8 L 0,16 Z</Geometry>
+    <Geometry x:Key="PauseGlyph">M 0,0 H 4.5 V 16 H 0 Z M 8.5,0 H 13 V 16 H 8.5 Z</Geometry>
+    <!-- Two arrows pointing out to opposite corners: "open the big window". -->
+    <Geometry x:Key="ExpandGlyph">M 7,0 H 12 V 5 M 12,0 L 7.5,4.5 M 5,12 H 0 V 7 M 0,12 L 4.5,7.5</Geometry>
+
+    <Style x:Key="MiniTimerText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+        <Setter Property="FontSize" Value="46" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        <Setter Property="LineHeight" Value="48" />
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+    </Style>
+
+    <Style x:Key="MiniLabelText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Opacity" Value="0.85" />
+    </Style>
+
+    <!-- What frames mode puts behind the mini window: a dark warm stand-in for the desktop. -->
+    <SolidColorBrush x:Key="StageBackdropBrush" Color="#2E2523" />
+
     <!-- Outlined pill for secondary actions (Skip): transparent fill, ink outline and label. -->
     <Style x:Key="GhostPillButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
         <Setter Property="Background" Value="Transparent" />

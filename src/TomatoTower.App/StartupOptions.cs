@@ -5,7 +5,7 @@ namespace TomatoTower.App;
 
 public enum AppMode { Normal, Check, Frames }
 
-public enum PressAction { Start, Pause, Toggle, Skip }
+public enum PressAction { Start, Pause, Toggle, Skip, Mini, Main }
 
 /// <summary>A scripted button press in a --frames take, at a time measured in take (video) seconds.</summary>
 public sealed record Press(double AtSeconds, PressAction Action);
@@ -19,7 +19,9 @@ public sealed record Press(double AtSeconds, PressAction Action);
 ///       --size WxH              output pixels (default 1920x1080)
 ///       --speed N               app time runs N times faster than video time (default 1; 60 = a minute per second)
 ///       --start                 press Start at the beginning of the take (same as --press 0:start)
-///       --press T:ACTION        press a button at video second T; ACTION is start, pause, toggle or skip (repeatable)</summary>
+///       --press T:ACTION        press a button at video second T (repeatable). ACTION is start, pause,
+///                               toggle, skip, mini (switch to the mini window, drawn at its real size
+///                               centred on a backdrop) or main (back to the big window)</summary>
 public sealed class StartupOptions
 {
     readonly List<Press> _presses = [];
@@ -70,7 +72,7 @@ public sealed class StartupOptions
             || !double.TryParse(s[..colon], NumberStyles.Float, CultureInfo.InvariantCulture, out double at) || at < 0
             || !Enum.TryParse(s[(colon + 1)..], ignoreCase: true, out PressAction action)
             || !Enum.IsDefined(action))
-            throw new ArgumentException($"--press: '{s}' should look like 3.5:pause (actions: start, pause, toggle, skip)");
+            throw new ArgumentException($"--press: '{s}' should look like 3.5:pause (actions: start, pause, toggle, skip, mini, main)");
         return new Press(at, action);
     }
 

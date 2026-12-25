@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using TomatoTower.App.Views;
@@ -16,13 +18,18 @@ static class HeadlessModes
     static readonly DateTime TakeStartUtc = new(2026, 1, 5, 9, 0, 0, DateTimeKind.Utc);
 
     /// <summary>Two manual clocks: <c>clock</c> drives the timer (sped up by --speed), and
-    /// <c>animation</c> drives block drops (follows video time, so drops are always visible).</summary>
-    static (ManualClock clock, ManualClock animation, MainViewModel vm, MainView view) CreateApp()
+    /// <c>animation</c> drives block drops (follows video time, so drops are always visible).
+    /// <c>stage</c> is what a frame shows while the mini window is up: the mini view at its
+    /// real size, centred on a dark backdrop standing in for the desktop.</summary>
+    static (ManualClock clock, ManualClock animation, MainViewModel vm, MainView view, Grid stage, MiniView mini) CreateApp()
     {
         var clock = new ManualClock(TakeStartUtc);
         var animation = new ManualClock(TakeStartUtc);
         var vm = MainViewModel.Create(clock, animation, TimeZoneInfo.Utc);
-        return (clock, animation, vm, new MainView { DataContext = vm });
+        var mini = new MiniView { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var stage = new Grid { DataContext = vm, Background = (Brush)Application.Current.FindResource("StageBackdropBrush") };
+        stage.Children.Add(mini);
+        return (clock, animation, vm, new MainView { DataContext = vm }, stage, mini);
     }
 
     public static int RunCheck()
@@ -30,7 +37,7 @@ static class HeadlessModes
         try
         {
             var sw = Stopwatch.StartNew();
-            var (clock, animation, vm, view) = CreateApp();
+            var (clock, animation, vm, view, stage, mini) = CreateApp();
 
             void Step(double minutes) { clock.Advance(TimeSpan.FromMinutes(minutes)); vm.Refresh(); }
             void Animate(TimeSpan by) { animation.Advance(by); vm.Refresh(); }
@@ -90,6 +97,13 @@ static class HeadlessModes
             Expect(towerPixels > expected * 0.9 && towerPixels < expected * 1.05,
                    $"tower drew {towerPixels} pixels, expected about {expected:0}");
 
+            // Mini mode: the same state in the small card, then back.
+            vm.ShowMiniCommand.Execute(null);
+            Expect(vm.IsMini, "Mini should switch to the mini window");
+            CheckMini(stage, mini, vm, expectedBlocks: 3);
+            vm.ShowMainCommand.Execute(null);
+            Expect(!vm.IsMini, "the expand button should switch back to the main window");
+
             // Tomorrow the tower starts again from nothing.
             vm.ToggleCommand.Execute(null);
             Step(24 * 60);
@@ -98,6 +112,7 @@ static class HeadlessModes
 
             ConsoleOutput.Info($"OK: work -> break -> work, pause, skip and long break all behaved; " +
                                $"blocks drop in and come to rest, 3 finished sessions stacked 3 blocks ({towerPixels} px), " +
+                               $"mini window shows time, tiny tower and colours and switches back, " +
                                $"skipped work added none, tower empty next day; " +
                                $"rendered 1280x720 offscreen in each phase colour (digit pixels {workPixels}/{breakPixels}/{longPixels}), " +
                                $"{sw.ElapsedMilliseconds} ms");
@@ -120,7 +135,7 @@ static class HeadlessModes
         try
         {
             Directory.CreateDirectory(o.FramesDir);
-            var (clock, animation, vm, view) = CreateApp();
+            var (clock, animation, vm, view, stage, _) = CreateApp();
             var pending = new Queue<Press>(o.Presses);
             int count = Math.Max(1, (int)Math.Round(o.Seconds * o.Fps));
 
@@ -136,7 +151,7 @@ static class HeadlessModes
                 while (pending.Count > 0 && pending.Peek().AtSeconds <= videoSeconds + 1e-9)
                     PressButton(vm, pending.Dequeue().Action);
 
-                var bitmap = FrameRenderer.Render(view, o.Width, o.Height);
+                var bitmap = FrameRenderer.Render(vm.IsMini ? stage : view, o.Width, o.Height);
                 FrameRenderer.SavePng(bitmap, Path.Combine(o.FramesDir, $"frame_{i + 1:00000}.png"));
             }
 
@@ -189,11 +204,43 @@ static class HeadlessModes
         return Math.Max(0, x1 - x0) * Math.Max(0, y1 - y0);
     }
 
+    /// <summary>Renders the mini stage and checks the card: backdrop round it, card in the page
+    /// colour, digits in the ink colour, and the tiny tower covering about the expected area.</summary>
+    static void CheckMini(Grid stage, MiniView mini, MainViewModel vm, int expectedBlocks)
+    {
+        var bitmap = FrameRenderer.Render(stage, 1280, 720);
+        var backdrop = ((SolidColorBrush)stage.Background).Color;
+        var page = ((SolidColorBrush)mini.Card.Background).Color;
+        var ink = ((SolidColorBrush)mini.Foreground).Color;
+
+        Expect(CountPixelsNear(bitmap, backdrop, 4, new Rect(0, 0, 8, 8)) == 64, "mini: the backdrop is missing");
+        var card = BoundsIn(mini.Card, stage);
+        Expect(Math.Abs(card.Width - 320) < 1 && Math.Abs(card.Height - 104) < 1, $"mini: card is {card.Width}x{card.Height}, expected 320x104");
+        Expect(Math.Abs(card.X + card.Width / 2 - 640) < 1 && Math.Abs(card.Y + card.Height / 2 - 360) < 1, "mini: card is not centred");
+        Expect(CountPixelsNear(bitmap, page, 4, new Rect(card.X + 4, card.Y + 46, 6, 12)) == 72, "mini: card is not in the page colour");
+
+        int digits = CountPixelsNear(bitmap, ink, 24, BoundsIn(mini.TimeDisplay, stage));
+        Expect(digits >= 400, $"mini: only {digits} ink pixels in the time");
+
+        var towerArea = BoundsIn(mini.Tower, stage);
+        int towerPixels = CountPixelsInArea(bitmap, towerArea) - CountPixelsNear(bitmap, page, 6, towerArea);
+        double expected = TowerLayout.Compute(expectedBlocks, mini.Tower.ActualWidth, mini.Tower.ActualHeight, mini.Tower.BlockHeight)
+            .Sum(b => b.Width * b.Height);
+        Expect(towerPixels > expected * 0.7 && towerPixels < expected * 1.3,
+               $"mini: tiny tower drew {towerPixels} px, expected about {expected:0}");
+        Expect(vm.TimeText.Length == 5, "mini: time text missing");
+    }
+
+    static Rect BoundsIn(FrameworkElement element, Visual root) =>
+        element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
+
     /// <summary>Presses go through the buttons' commands. Start and Pause only press when
     /// the button would actually do that, so a script can't flip the state by accident.</summary>
     static void PressButton(MainViewModel vm, PressAction action)
     {
         if (action == PressAction.Skip) { vm.SkipCommand.Execute(null); return; }
+        if (action == PressAction.Mini) { vm.ShowMiniCommand.Execute(null); return; }
+        if (action == PressAction.Main) { vm.ShowMainCommand.Execute(null); return; }
         bool running = vm.Timer.IsRunning;
         if (action == PressAction.Toggle
             || (action == PressAction.Start && !running)

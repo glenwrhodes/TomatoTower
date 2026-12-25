@@ -48,6 +48,14 @@
                        Text="{Binding TowerCaption}" />
         </Grid>
 
+        <!-- Switch to the small always-on-top window -->
+        <Button Grid.Row="0" Grid.Column="1" Style="{StaticResource ChipButton}"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,16,0"
+                Foreground="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
+                BorderBrush="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
+                Content="Mini" Command="{Binding ShowMiniCommand}"
+                ToolTip="Shrink to a small timer that stays on top" />
+
         <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,0,14" Style="{StaticResource FooterText}"
                    Text="{Binding CopyrightText}" />
     </Grid>
