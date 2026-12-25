@@ -1,8 +1,9 @@
 namespace TomatoTower.Core;
 
 /// <summary>A work session that ran all the way out. <see cref="Focus"/> is the work length;
-/// the span from start to end can be longer if the session was paused.</summary>
-public sealed record WorkSession(DateTime StartUtc, DateTime EndUtc, TimeSpan Focus);
+/// the span from start to end can be longer if the session was paused. <see cref="TaskId"/> is
+/// the task that was active when it finished (null if none was).</summary>
+public sealed record WorkSession(DateTime StartUtc, DateTime EndUtc, TimeSpan Focus, int? TaskId = null);
 
 /// <summary>Every finished work session. Each one is a block in the tower for the day it ended on.</summary>
 public sealed class SessionLog
@@ -19,15 +20,19 @@ public sealed class SessionLog
         SessionAdded?.Invoke(this, session);
     }
 
-    /// <summary>Records each work session the timer runs out. Skipped sessions and breaks are ignored.</summary>
-    public void Track(PomodoroTimer timer)
+    /// <summary>Records each work session the timer runs out, credited to the task that is active
+    /// in <paramref name="tasks"/> at that moment. Skipped sessions and breaks are ignored.</summary>
+    public void Track(PomodoroTimer timer, TaskList? tasks = null)
     {
         timer.PhaseCompleted += (_, e) =>
         {
             if (e.Phase == Phase.Work && !e.Skipped)
-                Add(new WorkSession(e.StartedUtc, e.EndedUtc, timer.Settings.Work));
+                Add(new WorkSession(e.StartedUtc, e.EndedUtc, timer.Settings.Work, tasks?.ActiveId));
         };
     }
+
+    /// <summary>How many finished sessions were credited to a task, over all days.</summary>
+    public int CountFor(int taskId) => _sessions.Count(s => s.TaskId == taskId);
 
     /// <summary>The calendar day a moment falls on in the given time zone.</summary>
     public static DateOnly DayOf(DateTime utc, TimeZoneInfo zone) =>

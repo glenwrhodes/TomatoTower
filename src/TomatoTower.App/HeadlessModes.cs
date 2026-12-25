@@ -127,16 +127,36 @@ static class HeadlessModes
             Expect(Rows() == "Write the intro done | Email Sam done | Plan the week *", $"after selecting row 3: {Rows()}");
             int activeRowInk = CheckActiveRow(view, activeIndex: 2);
 
+            // Linking: each finished session is credited to the task active when it ends, counted
+            // in that task's row, and drawn in that task's shade (row swatch matches the block).
+            Step(5);
+            Step(25);
+            Expect(vm.Log.Sessions[^1].TaskId == vm.TaskRows[2].Id && vm.TaskRows[2].SessionCount == 1,
+                   $"session should be credited to 'Plan the week': task {vm.Log.Sessions[^1].TaskId}, count {vm.TaskRows[2].SessionCount}");
+            vm.NewTaskTitle = "Review the draft";
+            vm.AddTaskCommand.Execute(null);
+            Expect(vm.TaskRows[2].IsActive, "adding a task should not steal the active choice");
+            vm.TaskRows[3].SelectCommand.Execute(null);
+            Step(5);
+            Step(25);
+            Expect(vm.Log.Sessions[^1].TaskId == vm.TaskRows[3].Id
+                   && vm.TaskRows[3].SessionCount == 1 && vm.TaskRows[2].SessionCount == 1 && vm.TaskRows[0].SessionCount == 0,
+                   $"counts after switching tasks: {string.Join(", ", vm.TaskRows.Select(r => r.SessionCount))}");
+            Animate(DropAnimation.Duration);
+            CheckBlockShades(view, vm);
+            CheckSwatch(view, vm, rowIndex: 3);
+
             // Tomorrow the tower starts again from nothing.
             vm.ToggleCommand.Execute(null);
             Step(24 * 60);
             Expect(vm.TodayBlocks == 0 && CountTowerPixels(view) == 0, $"next day: {Shown()}");
-            Expect(vm.Log.Sessions.Count == 3, $"log should still hold 3 sessions, has {vm.Log.Sessions.Count}");
+            Expect(vm.Log.Sessions.Count == 5, $"log should still hold 5 sessions, has {vm.Log.Sessions.Count}");
 
             ConsoleOutput.Info($"OK: work -> break -> work, pause, skip and long break all behaved; " +
                                $"blocks drop in and come to rest, 3 finished sessions stacked 3 blocks ({towerPixels} px), " +
                                $"mini window shows time, tiny tower and colours and switches back, " +
                                $"tasks add / select / tick with the active row filled ({activeRowInk} px), " +
+                               $"sessions credited to the active task with blocks and swatches in its shade, " +
                                $"skipped work added none, tower empty next day; " +
                                $"rendered 1280x720 offscreen in each phase colour (digit pixels {workPixels}/{breakPixels}/{longPixels}), " +
                                $"{sw.ElapsedMilliseconds} ms");
@@ -287,6 +307,52 @@ static class HeadlessModes
         }
         return activeInk;
     }
+
+    /// <summary>Renders the main view and checks the middle of every tower block is drawn in its
+    /// task's shade for the current screen, or in faded ink for a session that had no task.</summary>
+    static void CheckBlockShades(MainView view, MainViewModel vm)
+    {
+        var bitmap = FrameRenderer.Render(view, 1280, 720);
+        var page = ((SolidColorBrush)view.Background).Color;
+        var ink = ((SolidColorBrush)view.Foreground).Color;
+        var origin = BoundsIn(view.Tower, view).TopLeft;
+        var layout = TowerLayout.Compute(vm.TowerBlocks.Count, view.Tower.ActualWidth, view.Tower.ActualHeight);
+        for (int i = 0; i < layout.Count; i++)
+        {
+            var shade = vm.TowerBlocks[i].Shade;
+            var expected = shade is int s ? ((SolidColorBrush)ShadePalette.For(vm.Phase, s)).Color : Mix(ink, page, 0.45);
+            var b = layout[i];
+            var middle = new Rect(origin.X + b.X + b.Width / 2 - 4, origin.Y + b.Y + b.Height / 2 - 4, 8, 8);
+            int matching = CountPixelsNear(bitmap, expected, 10, middle), sampled = CountPixelsInArea(bitmap, middle);
+            Expect(matching == sampled, $"tower: block {i + 1} (shade {shade?.ToString() ?? "none"}) is not drawn in its colour: " +
+                                        $"expected {expected}, centre is {PixelAt(bitmap, middle.X + 4, middle.Y + 4)}, {matching}/{sampled} match");
+        }
+    }
+
+    /// <summary>Checks a task row's swatch shows the same shade its blocks use.</summary>
+    static void CheckSwatch(MainView view, MainViewModel vm, int rowIndex)
+    {
+        var bitmap = FrameRenderer.Render(view, 1280, 720);
+        var container = (ContentPresenter)view.TaskItems.ItemContainerGenerator.ContainerFromIndex(rowIndex);
+        var swatch = (FrameworkElement)container.ContentTemplate.FindName("Swatch", container);
+        var area = BoundsIn(swatch, view);
+        var inner = new Rect(area.X + 4, area.Y + 3, area.Width - 8, area.Height - 6);
+        var expected = ((SolidColorBrush)ShadePalette.For(vm.Phase, vm.TaskRows[rowIndex].ShadeIndex)).Color;
+        int matching = CountPixelsNear(bitmap, expected, 10, inner);
+        Expect(matching >= inner.Width * inner.Height * 0.9, $"tasks: row {rowIndex + 1}'s swatch is not in its shade");
+    }
+
+    static Color PixelAt(BitmapSource bitmap, double x, double y)
+    {
+        var px = new byte[4];
+        bitmap.CopyPixels(new Int32Rect((int)x, (int)y, 1, 1), px, 4, 0);
+        return Color.FromRgb(px[2], px[1], px[0]);
+    }
+
+    static Color Mix(Color top, Color under, double topOpacity) => Color.FromRgb(
+        (byte)Math.Round(top.R * topOpacity + under.R * (1 - topOpacity)),
+        (byte)Math.Round(top.G * topOpacity + under.G * (1 - topOpacity)),
+        (byte)Math.Round(top.B * topOpacity + under.B * (1 - topOpacity)));
 
     static Rect BoundsIn(FrameworkElement element, Visual root) =>
         element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));

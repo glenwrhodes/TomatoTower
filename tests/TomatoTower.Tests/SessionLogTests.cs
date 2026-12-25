@@ -66,6 +66,45 @@ public class SessionLogTests
     }
 
     [Fact]
+    public void Each_session_is_credited_to_the_task_active_when_it_finishes()
+    {
+        var clock = new ManualClock(T0);
+        var timer = new PomodoroTimer(clock);
+        var tasks = new TaskList();
+        var log = new SessionLog();
+        log.Track(timer, tasks);
+        var intro = tasks.Add("Write the intro")!;     // becomes active
+        var email = tasks.Add("Email Sam")!;
+
+        timer.Start();
+        clock.Advance(Min(25)); timer.Tick();          // -> intro
+        clock.Advance(Min(5)); timer.Tick();
+        clock.Advance(Min(20));
+        tasks.Select(email.Id);                        // switched part way through
+        clock.Advance(Min(5)); timer.Tick();           // -> email (active at the finish)
+        clock.Advance(Min(5)); timer.Tick();
+        tasks.Select(null);
+        clock.Advance(Min(25)); timer.Tick();          // -> no task
+
+        Assert.Equal([intro.Id, email.Id, null], log.Sessions.Select(s => s.TaskId));
+        Assert.Equal(1, log.CountFor(intro.Id));
+        Assert.Equal(1, log.CountFor(email.Id));
+        Assert.Equal(0, log.CountFor(999));
+    }
+
+    [Fact]
+    public void Tracking_without_a_task_list_records_no_task()
+    {
+        var clock = new ManualClock(T0);
+        var timer = new PomodoroTimer(clock);
+        var log = new SessionLog();
+        log.Track(timer);
+        timer.Start();
+        clock.Advance(Min(25)); timer.Tick();
+        Assert.Null(Assert.Single(log.Sessions).TaskId);
+    }
+
+    [Fact]
     public void SessionAdded_is_raised_for_each_session()
     {
         var log = new SessionLog();

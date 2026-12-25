@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Windows.Input;
+using TomatoTower.App.Views;
 using TomatoTower.Core;
 
 namespace TomatoTower.App;
@@ -19,7 +20,7 @@ public sealed class MainViewModel : ObservableObject
     Phase _phase;
     int _todayBlocks = -1;
     string _towerCaption = "";
-    IReadOnlyList<double> _towerBlocks = [];
+    IReadOnlyList<TowerBlock> _towerBlocks = [];
     bool _isAnimating;
     bool _isRunning;
     bool _isMini;
@@ -37,7 +38,11 @@ public sealed class MainViewModel : ObservableObject
         _clock = clock;
         _animationClock = animationClock;
         _zone = zone;
-        _log.SessionAdded += (_, session) => _dropStartedAt[session] = _animationClock.UtcNow;
+        _log.SessionAdded += (_, session) =>
+        {
+            _dropStartedAt[session] = _animationClock.UtcNow;
+            RebuildTaskRows();   // a task's session count just went up
+        };
         ToggleCommand = new RelayCommand(() => { _timer.Toggle(); Refresh(); });
         SkipCommand = new RelayCommand(() => { _timer.Skip(); Refresh(); });
         ShowMiniCommand = new RelayCommand(() => IsMini = true);
@@ -51,14 +56,16 @@ public sealed class MainViewModel : ObservableObject
         Refresh();
     }
 
-    /// <summary>Wires up a timer and a session log that records the sessions it finishes.
+    /// <summary>Wires up a timer, a task list, and a session log that records each session the
+    /// timer finishes against the task active at that moment.
     /// <paramref name="zone"/> decides where "today" starts and ends.</summary>
     public static MainViewModel Create(IClock clock, IClock animationClock, TimeZoneInfo zone)
     {
         var timer = new PomodoroTimer(clock);
+        var tasks = new TaskList();
         var log = new SessionLog();
-        log.Track(timer);
-        return new MainViewModel(timer, log, new TaskList(), clock, animationClock, zone);
+        log.Track(timer, tasks);
+        return new MainViewModel(timer, log, tasks, clock, animationClock, zone);
     }
 
     public PomodoroTimer Timer => _timer;
@@ -97,9 +104,9 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Blocks in today's tower: work sessions that ran out today.</summary>
     public int TodayBlocks { get => _todayBlocks; private set => Set(ref _todayBlocks, value); }
 
-    /// <summary>One entry per block in today's tower, bottom first: seconds since it was dropped,
-    /// or +infinity once it has come to rest. Only changes while something is moving.</summary>
-    public IReadOnlyList<double> TowerBlocks { get => _towerBlocks; private set => Set(ref _towerBlocks, value); }
+    /// <summary>One entry per block in today's tower, bottom first: how long since it was dropped
+    /// (+infinity once at rest) and its task's shade. Only changes when something does.</summary>
+    public IReadOnlyList<TowerBlock> TowerBlocks { get => _towerBlocks; private set => Set(ref _towerBlocks, value); }
 
     /// <summary>True while a block is falling or settling, so the window can redraw every frame.</summary>
     public bool IsAnimating { get => _isAnimating; private set => Set(ref _isAnimating, value); }
@@ -152,6 +159,7 @@ public sealed class MainViewModel : ObservableObject
             task,
             position: i + 1,
             isActive: task.Id == _tasks.ActiveId,
+            sessionCount: _log.CountFor(task.Id),
             select: new RelayCommand(() => _tasks.Select(_tasks.ActiveId == task.Id ? null : task.Id)),
             toggleDone: new RelayCommand(() => _tasks.SetDone(task.Id, !task.IsDone)))).ToList();
     }
@@ -163,15 +171,16 @@ public sealed class MainViewModel : ObservableObject
         var sessions = _log.OnDay(today, _zone);
         var animationNow = _animationClock.UtcNow;
 
-        var blocks = new double[sessions.Count];
+        var blocks = new TowerBlock[sessions.Count];
         bool moving = false;
         for (int i = 0; i < sessions.Count; i++)
         {
-            blocks[i] = double.PositiveInfinity;
+            var shade = TaskShades.For(sessions[i].TaskId);
+            blocks[i] = new TowerBlock(double.PositiveInfinity, shade);
             if (!_dropStartedAt.TryGetValue(sessions[i], out var startedAt)) continue;
             var sinceDrop = animationNow - startedAt;
             if (DropAnimation.IsFinished(sinceDrop)) { _dropStartedAt.Remove(sessions[i]); continue; }
-            blocks[i] = sinceDrop.TotalSeconds;
+            blocks[i] = new TowerBlock(sinceDrop.TotalSeconds, shade);
             moving = true;
         }
         if (!blocks.SequenceEqual(TowerBlocks)) TowerBlocks = blocks;

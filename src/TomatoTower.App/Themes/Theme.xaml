@@ -23,6 +23,21 @@
 
     <app:PhaseBrushConverter x:Key="PhaseBrush" />
 
+    <!-- Task shades (see TaskShades): warm reds for the light work screen, and a matching set
+         of light and dark tints for the red break screens, where reds would vanish. Shade N on
+         one screen pairs with shade N on the other. -->
+    <SolidColorBrush x:Key="LightShade0Brush" Color="#E5533D" />  <!-- tomato -->
+    <SolidColorBrush x:Key="LightShade1Brush" Color="#8E2A1F" />  <!-- brick -->
+    <SolidColorBrush x:Key="LightShade2Brush" Color="#F0896B" />  <!-- coral -->
+    <SolidColorBrush x:Key="LightShade3Brush" Color="#C8641E" />  <!-- burnt orange -->
+    <SolidColorBrush x:Key="DarkShade0Brush" Color="#FFF4EC" />   <!-- cream -->
+    <SolidColorBrush x:Key="DarkShade1Brush" Color="#5A1810" />   <!-- dark brick -->
+    <SolidColorBrush x:Key="DarkShade2Brush" Color="#FFC3AD" />   <!-- blush -->
+    <SolidColorBrush x:Key="DarkShade3Brush" Color="#FFD48F" />   <!-- apricot -->
+
+    <app:PhasePaletteConverter x:Key="PhasePalette" />
+    <app:ShadeBrushConverter x:Key="ShadeBrush" />
+
     <FontFamily x:Key="DisplayFont">Segoe UI Variable Display, Segoe UI</FontFamily>
     <FontFamily x:Key="TextFont">Segoe UI Variable Text, Segoe UI</FontFamily>
 
