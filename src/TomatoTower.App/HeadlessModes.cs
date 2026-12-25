@@ -104,6 +104,29 @@ static class HeadlessModes
             vm.ShowMainCommand.Execute(null);
             Expect(!vm.IsMini, "the expand button should switch back to the main window");
 
+            // Tasks: blank is ignored, the first becomes active, select / tick behave, and the
+            // active row is drawn filled with the ink colour.
+            vm.NewTaskTitle = "   ";
+            vm.AddTaskCommand.Execute(null);
+            Expect(vm.TaskRows.Count == 0 && vm.HasNoTasks, "a blank task should not be added");
+            foreach (string title in new[] { "Write the intro", "Email Sam", "Plan the week" })
+            {
+                vm.NewTaskTitle = title;
+                vm.AddTaskCommand.Execute(null);
+            }
+            string Rows() => string.Join(" | ", vm.TaskRows.Select(r => $"{r.Title}{(r.IsActive ? " *" : "")}{(r.IsDone ? " done" : "")}"));
+            Expect(vm.NewTaskTitle == "" && Rows() == "Write the intro * | Email Sam | Plan the week", $"after adding: {Rows()}");
+            vm.TaskRows[1].SelectCommand.Execute(null);
+            Expect(Rows() == "Write the intro | Email Sam * | Plan the week", $"after selecting row 2: {Rows()}");
+            vm.TaskRows[0].ToggleDoneCommand.Execute(null);
+            vm.TaskRows[0].SelectCommand.Execute(null);           // a done task can't become active
+            Expect(Rows() == "Write the intro done | Email Sam * | Plan the week", $"after ticking row 1: {Rows()}");
+            vm.TaskRows[1].ToggleDoneCommand.Execute(null);
+            Expect(vm.Tasks.ActiveId is null, $"ticking off the active task should clear it: {Rows()}");
+            vm.TaskRows[2].SelectCommand.Execute(null);
+            Expect(Rows() == "Write the intro done | Email Sam done | Plan the week *", $"after selecting row 3: {Rows()}");
+            int activeRowInk = CheckActiveRow(view, activeIndex: 2);
+
             // Tomorrow the tower starts again from nothing.
             vm.ToggleCommand.Execute(null);
             Step(24 * 60);
@@ -113,6 +136,7 @@ static class HeadlessModes
             ConsoleOutput.Info($"OK: work -> break -> work, pause, skip and long break all behaved; " +
                                $"blocks drop in and come to rest, 3 finished sessions stacked 3 blocks ({towerPixels} px), " +
                                $"mini window shows time, tiny tower and colours and switches back, " +
+                               $"tasks add / select / tick with the active row filled ({activeRowInk} px), " +
                                $"skipped work added none, tower empty next day; " +
                                $"rendered 1280x720 offscreen in each phase colour (digit pixels {workPixels}/{breakPixels}/{longPixels}), " +
                                $"{sw.ElapsedMilliseconds} ms");
@@ -137,6 +161,7 @@ static class HeadlessModes
             Directory.CreateDirectory(o.FramesDir);
             var (clock, animation, vm, view, stage, _) = CreateApp();
             var pending = new Queue<Press>(o.Presses);
+            foreach (string task in o.Tasks) vm.Tasks.Add(task);
             int count = Math.Max(1, (int)Math.Round(o.Seconds * o.Fps));
 
             for (int i = 0; i < count; i++)
@@ -149,7 +174,7 @@ static class HeadlessModes
                 vm.Refresh();
 
                 while (pending.Count > 0 && pending.Peek().AtSeconds <= videoSeconds + 1e-9)
-                    PressButton(vm, pending.Dequeue().Action);
+                    PressButton(vm, pending.Dequeue());
 
                 var bitmap = FrameRenderer.Render(vm.IsMini ? stage : view, o.Width, o.Height);
                 FrameRenderer.SavePng(bitmap, Path.Combine(o.FramesDir, $"frame_{i + 1:00000}.png"));
@@ -158,6 +183,11 @@ static class HeadlessModes
             ConsoleOutput.Info($"OK: wrote {count} frames ({o.Width}x{o.Height}, {o.Fps} fps, speed {o.Speed}x) to {o.FramesDir}; " +
                                $"ended on {vm.PhaseLabel} {vm.TimeText} ({vm.Timer.State})");
             return 0;
+        }
+        catch (ArgumentException ex)
+        {
+            ConsoleOutput.Error("frames failed: " + ex.Message);   // a script mistake, not a crash
+            return 2;
         }
         catch (Exception ex)
         {
@@ -231,20 +261,66 @@ static class HeadlessModes
         Expect(vm.TimeText.Length == 5, "mini: time text missing");
     }
 
+    /// <summary>Renders the main view and checks the active task's row is filled with the ink
+    /// colour and the other rows are not. Returns the active row's ink pixel count.</summary>
+    static int CheckActiveRow(MainView view, int activeIndex)
+    {
+        var bitmap = FrameRenderer.Render(view, 1280, 720);
+        var ink = ((SolidColorBrush)view.Foreground).Color;
+        int count = view.TaskItems.Items.Count;
+        int activeInk = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var row = (FrameworkElement)view.TaskItems.ItemContainerGenerator.ContainerFromIndex(i);
+            var area = BoundsIn(row, view);
+            int inkPixels = CountPixelsNear(bitmap, ink, 6, area);
+            double share = inkPixels / Math.Max(1, area.Width * area.Height);
+            if (i == activeIndex)
+            {
+                Expect(share > 0.6, $"tasks: the active row is only {share:P0} ink-filled");
+                activeInk = inkPixels;
+            }
+            else
+            {
+                Expect(share < 0.25, $"tasks: row {i + 1} is {share:P0} ink-filled but isn't active");
+            }
+        }
+        return activeInk;
+    }
+
     static Rect BoundsIn(FrameworkElement element, Visual root) =>
         element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
 
-    /// <summary>Presses go through the buttons' commands. Start and Pause only press when
-    /// the button would actually do that, so a script can't flip the state by accident.</summary>
-    static void PressButton(MainViewModel vm, PressAction action)
+    /// <summary>Presses go through the same commands as the buttons, and adding a task goes
+    /// through the add box. Start, Pause, select, done and undone only press when the button
+    /// would actually do that (e.g. select doesn't click an already-active row, which would
+    /// clear it), so a script can't flip a state by accident.</summary>
+    static void PressButton(MainViewModel vm, Press press)
     {
-        if (action == PressAction.Skip) { vm.SkipCommand.Execute(null); return; }
-        if (action == PressAction.Mini) { vm.ShowMiniCommand.Execute(null); return; }
-        if (action == PressAction.Main) { vm.ShowMainCommand.Execute(null); return; }
+        switch (press.Action)
+        {
+            case PressAction.Skip: vm.SkipCommand.Execute(null); return;
+            case PressAction.Mini: vm.ShowMiniCommand.Execute(null); return;
+            case PressAction.Main: vm.ShowMainCommand.Execute(null); return;
+            case PressAction.Add:
+                vm.NewTaskTitle = press.Argument!;
+                vm.AddTaskCommand.Execute(null);
+                return;
+            case PressAction.Select or PressAction.Done or PressAction.Undone:
+                if (press.Row > vm.TaskRows.Count)
+                    throw new ArgumentException(
+                        $"--press {press.AtSeconds}:{press.Action.ToString().ToLowerInvariant()}:{press.Row}: " +
+                        $"there are only {vm.TaskRows.Count} tasks at that point");
+                var row = vm.TaskRows[press.Row - 1];
+                if (press.Action == PressAction.Select && !row.IsActive && !row.IsDone) row.SelectCommand.Execute(null);
+                if (press.Action == PressAction.Done && !row.IsDone) row.ToggleDoneCommand.Execute(null);
+                if (press.Action == PressAction.Undone && row.IsDone) row.ToggleDoneCommand.Execute(null);
+                return;
+        }
         bool running = vm.Timer.IsRunning;
-        if (action == PressAction.Toggle
-            || (action == PressAction.Start && !running)
-            || (action == PressAction.Pause && running))
+        if (press.Action == PressAction.Toggle
+            || (press.Action == PressAction.Start && !running)
+            || (press.Action == PressAction.Pause && running))
             vm.ToggleCommand.Execute(null);
     }
 

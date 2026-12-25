@@ -8,6 +8,7 @@ public sealed class MainViewModel : ObservableObject
 {
     readonly PomodoroTimer _timer;
     readonly SessionLog _log;
+    readonly TaskList _tasks;
     readonly IClock _clock;
     readonly IClock _animationClock;
     readonly TimeZoneInfo _zone;
@@ -22,14 +23,17 @@ public sealed class MainViewModel : ObservableObject
     bool _isAnimating;
     bool _isRunning;
     bool _isMini;
+    IReadOnlyList<TaskRowViewModel> _taskRows = [];
+    string _newTaskTitle = "";
 
     /// <param name="clock">Drives the timer and decides what "today" is.</param>
     /// <param name="animationClock">Drives block drops. The same clock in the real app; in
     /// --frames it follows video time, so drops stay visible however fast the timer runs.</param>
-    public MainViewModel(PomodoroTimer timer, SessionLog log, IClock clock, IClock animationClock, TimeZoneInfo zone)
+    public MainViewModel(PomodoroTimer timer, SessionLog log, TaskList tasks, IClock clock, IClock animationClock, TimeZoneInfo zone)
     {
         _timer = timer;
         _log = log;
+        _tasks = tasks;
         _clock = clock;
         _animationClock = animationClock;
         _zone = zone;
@@ -38,6 +42,12 @@ public sealed class MainViewModel : ObservableObject
         SkipCommand = new RelayCommand(() => { _timer.Skip(); Refresh(); });
         ShowMiniCommand = new RelayCommand(() => IsMini = true);
         ShowMainCommand = new RelayCommand(() => IsMini = false);
+        AddTaskCommand = new RelayCommand(() =>
+        {
+            if (_tasks.Add(NewTaskTitle) is not null) NewTaskTitle = "";
+        });
+        _tasks.Changed += (_, _) => RebuildTaskRows();
+        RebuildTaskRows();
         Refresh();
     }
 
@@ -48,12 +58,31 @@ public sealed class MainViewModel : ObservableObject
         var timer = new PomodoroTimer(clock);
         var log = new SessionLog();
         log.Track(timer);
-        return new MainViewModel(timer, log, clock, animationClock, zone);
+        return new MainViewModel(timer, log, new TaskList(), clock, animationClock, zone);
     }
 
     public PomodoroTimer Timer => _timer;
 
     public SessionLog Log => _log;
+
+    public TaskList Tasks => _tasks;
+
+    public IReadOnlyList<TaskRowViewModel> TaskRows
+    {
+        get => _taskRows;
+        private set
+        {
+            if (Set(ref _taskRows, value)) OnPropertyChanged(nameof(HasNoTasks));
+        }
+    }
+
+    public bool HasNoTasks => _taskRows.Count == 0;
+
+    /// <summary>What's typed in the "Add a task" box.</summary>
+    public string NewTaskTitle { get => _newTaskTitle; set => Set(ref _newTaskTitle, value ?? ""); }
+
+    /// <summary>Adds the typed task (blank text is ignored) and clears the box.</summary>
+    public ICommand AddTaskCommand { get; }
 
     public Phase Phase { get => _phase; private set => Set(ref _phase, value); }
 
@@ -115,6 +144,16 @@ public sealed class MainViewModel : ObservableObject
         };
         IsRunning = _timer.IsRunning;
         RefreshTower();
+    }
+
+    void RebuildTaskRows()
+    {
+        TaskRows = _tasks.Items.Select((task, i) => new TaskRowViewModel(
+            task,
+            position: i + 1,
+            isActive: task.Id == _tasks.ActiveId,
+            select: new RelayCommand(() => _tasks.Select(_tasks.ActiveId == task.Id ? null : task.Id)),
+            toggleDone: new RelayCommand(() => _tasks.SetDone(task.Id, !task.IsDone)))).ToList();
     }
 
     void RefreshTower()

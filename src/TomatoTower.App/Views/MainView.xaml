@@ -11,12 +11,110 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="300" />
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="380" />
+            <ColumnDefinition Width="360" />
         </Grid.ColumnDefinitions>
 
+        <!-- Tasks: add box, then the list. The active task's row is filled with the ink colour. -->
+        <Grid Grid.Row="0" Grid.Column="0" Margin="24,24,0,8">
+            <Rectangle RadiusX="20" RadiusY="20" Opacity="0.07"
+                       Fill="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}" />
+            <DockPanel Margin="16,16,16,12">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource PanelHeadingText}" Text="Tasks" />
+
+                <Grid DockPanel.Dock="Top" Margin="0,12,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="NewTaskBox" x:FieldModifier="public" Style="{StaticResource TaskInput}"
+                             Tag="Add a task…" MaxLength="120"
+                             AutomationProperties.Name="New task"
+                             Text="{Binding NewTaskTitle, UpdateSourceTrigger=PropertyChanged}">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Command="{Binding AddTaskCommand}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <Button Grid.Column="1" Style="{StaticResource IconButton}" Width="40" Margin="8,0,0,0"
+                            Background="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
+                            Foreground="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Page}"
+                            Command="{Binding AddTaskCommand}"
+                            ToolTip="Add task" AutomationProperties.Name="Add task">
+                        <Path Data="{StaticResource PlusGlyph}" StrokeThickness="2.5"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </Button>
+                </Grid>
+
+                <Grid>
+                    <TextBlock Text="No tasks yet. Type one above and press Enter." TextWrapping="Wrap"
+                               FontFamily="{StaticResource TextFont}" FontSize="14" Opacity="0.7">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasNoTasks}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <ItemsControl x:Name="TaskItems" x:FieldModifier="public" ItemsSource="{Binding TaskRows}"
+                                      Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border x:Name="Row" CornerRadius="12" Padding="10,0,10,0" Margin="0,0,0,6"
+                                            Background="Transparent"
+                                            TextElement.Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" Style="{StaticResource TickButton}" Margin="0,0,10,0"
+                                                    Foreground="{Binding (TextElement.Foreground), ElementName=Row}"
+                                                    Command="{Binding ToggleDoneCommand}"
+                                                    ToolTip="{Binding TickHint}" AutomationProperties.Name="{Binding TickHint}" />
+                                            <Button Grid.Column="1" Style="{StaticResource RowTextButton}"
+                                                    Foreground="{Binding (TextElement.Foreground), ElementName=Row}"
+                                                    Command="{Binding SelectCommand}"
+                                                    ToolTip="{Binding SelectHint}" AutomationProperties.Name="{Binding Title}">
+                                                <TextBlock x:Name="Title" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                            </Button>
+                                            <TextBlock x:Name="ActiveTag" Grid.Column="2" Text="Active" Margin="8,0,0,0"
+                                                       VerticalAlignment="Center" FontFamily="{StaticResource TextFont}"
+                                                       FontSize="12" FontWeight="SemiBold" Opacity="0.85" Visibility="Collapsed" />
+                                        </Grid>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                            <Setter TargetName="Row" Property="Background"
+                                                    Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Setter TargetName="Row" Property="TextElement.Foreground"
+                                                    Value="{Binding Background, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Setter TargetName="Title" Property="FontWeight" Value="SemiBold" />
+                                            <Setter TargetName="ActiveTag" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsDone}" Value="True">
+                                            <Setter TargetName="Title" Property="TextDecorations" Value="Strikethrough" />
+                                            <Setter TargetName="Title" Property="Opacity" Value="0.55" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </DockPanel>
+        </Grid>
+
         <!-- Timer -->
-        <StackPanel Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
+        <StackPanel Grid.Row="0" Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Style="{StaticResource PhaseLabelText}" Margin="0,0,0,-12" Text="{Binding PhaseLabel}" />
             <TextBlock x:Name="TimeDisplay" x:FieldModifier="public"
                        Style="{StaticResource TimerText}" Text="{Binding TimeText}" />
@@ -33,7 +131,7 @@
         </StackPanel>
 
         <!-- Today's tower: blocks stand on a ground line, with a caption underneath. -->
-        <Grid Grid.Row="0" Grid.Column="1" Margin="0,56,64,8">
+        <Grid Grid.Row="0" Grid.Column="2" Margin="0,56,48,8">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -49,14 +147,14 @@
         </Grid>
 
         <!-- Switch to the small always-on-top window -->
-        <Button Grid.Row="0" Grid.Column="1" Style="{StaticResource ChipButton}"
+        <Button Grid.Row="0" Grid.Column="2" Style="{StaticResource ChipButton}"
                 HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,16,0"
                 Foreground="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
                 BorderBrush="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
                 Content="Mini" Command="{Binding ShowMiniCommand}"
                 ToolTip="Shrink to a small timer that stays on top" />
 
-        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,0,14" Style="{StaticResource FooterText}"
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Margin="0,0,0,14" Style="{StaticResource FooterText}"
                    Text="{Binding CopyrightText}" />
     </Grid>
 </UserControl>
