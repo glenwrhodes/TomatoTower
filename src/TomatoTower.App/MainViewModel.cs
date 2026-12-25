@@ -9,20 +9,29 @@ public sealed class MainViewModel : ObservableObject
     readonly PomodoroTimer _timer;
     readonly SessionLog _log;
     readonly IClock _clock;
+    readonly IClock _animationClock;
     readonly TimeZoneInfo _zone;
+    readonly Dictionary<WorkSession, DateTime> _dropStartedAt = [];  // on the animation clock
     string _timeText = "";
     string _toggleText = "";
     string _phaseLabel = "";
     Phase _phase;
     int _todayBlocks = -1;
     string _towerCaption = "";
+    IReadOnlyList<double> _towerBlocks = [];
+    bool _isAnimating;
 
-    public MainViewModel(PomodoroTimer timer, SessionLog log, IClock clock, TimeZoneInfo zone)
+    /// <param name="clock">Drives the timer and decides what "today" is.</param>
+    /// <param name="animationClock">Drives block drops. The same clock in the real app; in
+    /// --frames it follows video time, so drops stay visible however fast the timer runs.</param>
+    public MainViewModel(PomodoroTimer timer, SessionLog log, IClock clock, IClock animationClock, TimeZoneInfo zone)
     {
         _timer = timer;
         _log = log;
         _clock = clock;
+        _animationClock = animationClock;
         _zone = zone;
+        _log.SessionAdded += (_, session) => _dropStartedAt[session] = _animationClock.UtcNow;
         ToggleCommand = new RelayCommand(() => { _timer.Toggle(); Refresh(); });
         SkipCommand = new RelayCommand(() => { _timer.Skip(); Refresh(); });
         Refresh();
@@ -30,12 +39,12 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>Wires up a timer and a session log that records the sessions it finishes.
     /// <paramref name="zone"/> decides where "today" starts and ends.</summary>
-    public static MainViewModel Create(IClock clock, TimeZoneInfo zone)
+    public static MainViewModel Create(IClock clock, IClock animationClock, TimeZoneInfo zone)
     {
         var timer = new PomodoroTimer(clock);
         var log = new SessionLog();
         log.Track(timer);
-        return new MainViewModel(timer, log, clock, zone);
+        return new MainViewModel(timer, log, clock, animationClock, zone);
     }
 
     public PomodoroTimer Timer => _timer;
@@ -54,6 +63,13 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>Blocks in today's tower: work sessions that ran out today.</summary>
     public int TodayBlocks { get => _todayBlocks; private set => Set(ref _todayBlocks, value); }
+
+    /// <summary>One entry per block in today's tower, bottom first: seconds since it was dropped,
+    /// or +infinity once it has come to rest. Only changes while something is moving.</summary>
+    public IReadOnlyList<double> TowerBlocks { get => _towerBlocks; private set => Set(ref _towerBlocks, value); }
+
+    /// <summary>True while a block is falling or settling, so the window can redraw every frame.</summary>
+    public bool IsAnimating { get => _isAnimating; private set => Set(ref _isAnimating, value); }
 
     public string TowerCaption { get => _towerCaption; private set => Set(ref _towerCaption, value); }
 
@@ -83,10 +99,31 @@ public sealed class MainViewModel : ObservableObject
             TimerState.Paused => "Resume",
             _ => "Start",
         };
+        RefreshTower();
+    }
 
+    void RefreshTower()
+    {
         // Recounted every refresh, so the tower empties by itself at midnight.
         var today = SessionLog.DayOf(_clock.UtcNow, _zone);
-        TodayBlocks = _log.OnDay(today, _zone).Count;
+        var sessions = _log.OnDay(today, _zone);
+        var animationNow = _animationClock.UtcNow;
+
+        var blocks = new double[sessions.Count];
+        bool moving = false;
+        for (int i = 0; i < sessions.Count; i++)
+        {
+            blocks[i] = double.PositiveInfinity;
+            if (!_dropStartedAt.TryGetValue(sessions[i], out var startedAt)) continue;
+            var sinceDrop = animationNow - startedAt;
+            if (DropAnimation.IsFinished(sinceDrop)) { _dropStartedAt.Remove(sessions[i]); continue; }
+            blocks[i] = sinceDrop.TotalSeconds;
+            moving = true;
+        }
+        if (!blocks.SequenceEqual(TowerBlocks)) TowerBlocks = blocks;
+        IsAnimating = moving;
+
+        TodayBlocks = sessions.Count;
         TowerCaption = TodayBlocks switch
         {
             0 => "Finish a work session to stack your first block",

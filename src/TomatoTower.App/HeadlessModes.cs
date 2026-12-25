@@ -15,11 +15,14 @@ static class HeadlessModes
     /// <summary>The fixed moment every headless run starts at.</summary>
     static readonly DateTime TakeStartUtc = new(2026, 1, 5, 9, 0, 0, DateTimeKind.Utc);
 
-    static (ManualClock clock, MainViewModel vm, MainView view) CreateApp()
+    /// <summary>Two manual clocks: <c>clock</c> drives the timer (sped up by --speed), and
+    /// <c>animation</c> drives block drops (follows video time, so drops are always visible).</summary>
+    static (ManualClock clock, ManualClock animation, MainViewModel vm, MainView view) CreateApp()
     {
         var clock = new ManualClock(TakeStartUtc);
-        var vm = MainViewModel.Create(clock, TimeZoneInfo.Utc);
-        return (clock, vm, new MainView { DataContext = vm });
+        var animation = new ManualClock(TakeStartUtc);
+        var vm = MainViewModel.Create(clock, animation, TimeZoneInfo.Utc);
+        return (clock, animation, vm, new MainView { DataContext = vm });
     }
 
     public static int RunCheck()
@@ -27,9 +30,10 @@ static class HeadlessModes
         try
         {
             var sw = Stopwatch.StartNew();
-            var (clock, vm, view) = CreateApp();
+            var (clock, animation, vm, view) = CreateApp();
 
             void Step(double minutes) { clock.Advance(TimeSpan.FromMinutes(minutes)); vm.Refresh(); }
+            void Animate(TimeSpan by) { animation.Advance(by); vm.Refresh(); }
             string Shown() => $"{vm.PhaseLabel} {vm.TimeText} [{vm.ToggleText}] blocks={vm.TodayBlocks}";
 
             // Drive the timer through the same commands the buttons use.
@@ -47,6 +51,20 @@ static class HeadlessModes
             Step(24);
             Expect(Shown() == "Break 05:00 [Pause] blocks=1", $"when work runs out: {Shown()}");
             int breakPixels = RenderAndCheckColours(view, Phase.ShortBreak);
+
+            // The new block drops in: hidden at first, then in the air above its resting place,
+            // then resting on the ground once the drop is over.
+            Expect(vm.IsAnimating && CountTowerPixels(view) == 0, "a new block should start hidden above the tower");
+            var restingPlace = TowerLayout.Compute(1, view.Tower.ActualWidth, view.Tower.ActualHeight)[0];
+            var restRect = new System.Windows.Rect(restingPlace.X, restingPlace.Y, restingPlace.Width, restingPlace.Height);
+            double blockArea = restingPlace.Width * restingPlace.Height;
+            Animate(DropAnimation.FallTime / 2);
+            int inAir = CountTowerPixels(view), atRest = CountTowerPixels(view, restRect);
+            Expect(inAir > blockArea * 0.8 && atRest < blockArea * 0.05,
+                   $"mid-fall the block should be in the air: {inAir} px drawn, {atRest} px on its resting place");
+            Animate(DropAnimation.Duration);
+            atRest = CountTowerPixels(view, restRect);
+            Expect(!vm.IsAnimating && atRest > blockArea * 0.9, $"after the drop the block should rest in place ({atRest} px)");
             Step(5);
             Expect(Shown() == "Work 25:00 [Pause] blocks=1", $"when the break runs out: {Shown()}");
 
@@ -65,6 +83,7 @@ static class HeadlessModes
             Step(5);
             Step(25);
             Expect(Shown() == "Break 05:00 [Pause] blocks=3", $"after two more sessions: {Shown()}");
+            Animate(DropAnimation.Duration);
             int towerPixels = CountTowerPixels(view);
             var expected = TowerLayout.Compute(3, view.Tower.ActualWidth, view.Tower.ActualHeight)
                 .Sum(b => b.Width * b.Height);
@@ -78,7 +97,8 @@ static class HeadlessModes
             Expect(vm.Log.Sessions.Count == 3, $"log should still hold 3 sessions, has {vm.Log.Sessions.Count}");
 
             ConsoleOutput.Info($"OK: work -> break -> work, pause, skip and long break all behaved; " +
-                               $"3 finished sessions stacked 3 blocks ({towerPixels} px), skipped work added none, tower empty next day; " +
+                               $"blocks drop in and come to rest, 3 finished sessions stacked 3 blocks ({towerPixels} px), " +
+                               $"skipped work added none, tower empty next day; " +
                                $"rendered 1280x720 offscreen in each phase colour (digit pixels {workPixels}/{breakPixels}/{longPixels}), " +
                                $"{sw.ElapsedMilliseconds} ms");
             return 0;
@@ -100,7 +120,7 @@ static class HeadlessModes
         try
         {
             Directory.CreateDirectory(o.FramesDir);
-            var (clock, vm, view) = CreateApp();
+            var (clock, animation, vm, view) = CreateApp();
             var pending = new Queue<Press>(o.Presses);
             int count = Math.Max(1, (int)Math.Round(o.Seconds * o.Fps));
 
@@ -110,6 +130,7 @@ static class HeadlessModes
                 double videoSeconds = (double)i / o.Fps;
                 long appTicks = (long)Math.Round(videoSeconds * o.Speed * TimeSpan.TicksPerSecond);
                 clock.Set(TakeStartUtc + TimeSpan.FromTicks(appTicks));
+                animation.Set(TakeStartUtc + TimeSpan.FromTicks((long)Math.Round(videoSeconds * TimeSpan.TicksPerSecond)));
                 vm.Refresh();
 
                 while (pending.Count > 0 && pending.Peek().AtSeconds <= videoSeconds + 1e-9)
@@ -149,14 +170,15 @@ static class HeadlessModes
         return digitPixels;
     }
 
-    /// <summary>Renders the view and counts pixels inside the tower area that differ from the
-    /// page colour, i.e. the area covered by blocks.</summary>
-    static int CountTowerPixels(MainView view)
+    /// <summary>Renders the view and counts pixels that differ from the page colour (i.e. are
+    /// covered by blocks) inside <paramref name="within"/>, given in the tower's own coordinates;
+    /// the whole tower area if omitted.</summary>
+    static int CountTowerPixels(MainView view, System.Windows.Rect? within = null)
     {
         var bitmap = FrameRenderer.Render(view, 1280, 720);
         var page = ((SolidColorBrush)view.Background).Color;
         var area = view.Tower.TransformToAncestor(view)
-            .TransformBounds(new System.Windows.Rect(view.Tower.RenderSize));
+            .TransformBounds(within ?? new System.Windows.Rect(view.Tower.RenderSize));
         return CountPixelsInArea(bitmap, area) - CountPixelsNear(bitmap, page, tolerance: 6, area);
     }
 

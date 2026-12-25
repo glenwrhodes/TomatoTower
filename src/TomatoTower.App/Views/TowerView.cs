@@ -4,22 +4,27 @@ using TomatoTower.Core;
 
 namespace TomatoTower.App.Views;
 
-/// <summary>Draws today's tower: <see cref="BlockCount"/> flat blocks placed by <see cref="TowerLayout"/>.
+/// <summary>Draws today's tower. <see cref="Blocks"/> has one entry per block, bottom first:
+/// seconds since that block was dropped, or +infinity for a block that is already resting.
+/// Resting places come from <see cref="TowerLayout"/>, motion from <see cref="DropAnimation"/>.
 /// Every other block is drawn a shade lighter so the courses read as separate blocks.</summary>
 public sealed class TowerView : FrameworkElement
 {
-    public static readonly DependencyProperty BlockCountProperty = DependencyProperty.Register(
-        nameof(BlockCount), typeof(int), typeof(TowerView),
-        new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.AffectsRender));
+    /// <summary>How far above the tower area a dropping block starts, in layout units.</summary>
+    const double DropStartAboveArea = 24;
+
+    public static readonly DependencyProperty BlocksProperty = DependencyProperty.Register(
+        nameof(Blocks), typeof(IReadOnlyList<double>), typeof(TowerView),
+        new FrameworkPropertyMetadata(Array.Empty<double>(), FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty FillProperty = DependencyProperty.Register(
         nameof(Fill), typeof(Brush), typeof(TowerView),
         new FrameworkPropertyMetadata(Brushes.Tomato, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public int BlockCount
+    public IReadOnlyList<double> Blocks
     {
-        get => (int)GetValue(BlockCountProperty);
-        set => SetValue(BlockCountProperty, value);
+        get => (IReadOnlyList<double>)GetValue(BlocksProperty);
+        set => SetValue(BlocksProperty, value);
     }
 
     public Brush Fill
@@ -30,15 +35,30 @@ public sealed class TowerView : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        var blocks = TowerLayout.Compute(BlockCount, ActualWidth, ActualHeight);
-        for (int i = 0; i < blocks.Count; i++)
+        var ages = Blocks ?? [];
+        var layout = TowerLayout.Compute(ages.Count, ActualWidth, ActualHeight);
+        for (int i = 0; i < layout.Count; i++)
         {
-            var b = blocks[i];
+            var b = layout[i];
+            double age = ages[i];
+            var pose = double.IsPositiveInfinity(age)
+                ? DropPose.Rest
+                : DropAnimation.At(TimeSpan.FromSeconds(age), fallDistance: b.Y + b.Height + DropStartAboveArea);
+            if (pose.Opacity <= 0) continue;
+
+            double opacity = pose.Opacity * (i % 2 == 1 ? 0.8 : 1);
             double radius = Math.Min(6, b.Height / 3);
-            bool lighter = i % 2 == 1;
-            if (lighter) dc.PushOpacity(0.8);
+            bool moving = pose != DropPose.Rest;
+
+            if (moving)
+            {
+                dc.PushTransform(new TranslateTransform(0, -pose.Lift));
+                dc.PushTransform(new ScaleTransform(pose.ScaleX, pose.ScaleY, b.X + b.Width / 2, b.Y + b.Height));
+            }
+            if (opacity < 1) dc.PushOpacity(opacity);
             dc.DrawRoundedRectangle(Fill, null, new Rect(b.X, b.Y, b.Width, b.Height), radius, radius);
-            if (lighter) dc.Pop();
+            if (opacity < 1) dc.Pop();
+            if (moving) { dc.Pop(); dc.Pop(); }
         }
     }
 }
