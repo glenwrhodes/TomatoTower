@@ -1,4 +1,5 @@
 using System.Windows;
+using TomatoTower.Core;
 
 namespace TomatoTower.App;
 
@@ -29,7 +30,7 @@ public partial class App : Application
                 Shutdown(HeadlessModes.RunFrames(options));
                 return;
             default:
-                MainWindow = new MainWindow();
+                MainWindow = new MainWindow(new DataStore(options.DataPath ?? DataStore.DefaultPath));
                 MainWindow.Show();
                 return;
         }

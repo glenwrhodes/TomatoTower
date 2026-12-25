@@ -16,7 +16,9 @@ public sealed record Press(double AtSeconds, PressAction Action, string? Argumen
 }
 
 /// <summary>Command line:
-///   (none)                      normal window
+///   (none)                      normal window, saving to %APPDATA%\TomatoTower\data.json
+///   --data PATH                 use another data file (normal and --frames modes; --check always
+///                               uses a throwaway file, and --frames refuses the real one)
 ///   --check                     build the UI offscreen, verify it renders and the timer runs, exit (no window)
 ///   --frames DIR                render frames offscreen to DIR/frame_00001.png ... (no window)
 ///       --fps N                 frames per second of video (default 30)
@@ -49,6 +51,9 @@ public sealed class StartupOptions
     public int Height { get; private set; } = 1080;
     public double Speed { get; private set; } = 1;
 
+    /// <summary>The --data file, or null if none was given.</summary>
+    public string? DataPath { get; private set; }
+
     /// <summary>Presses in time order (ties keep the order given on the command line).</summary>
     public IReadOnlyList<Press> Presses => _presses.OrderBy(p => p.AtSeconds).ToList();
 
@@ -71,6 +76,7 @@ public sealed class StartupOptions
                 case "--speed": o.Speed = PositiveDouble(a, Next()); break;
                 case "--start": o._presses.Add(new Press(0, PressAction.Start)); break;
                 case "--press": o._presses.Add(ParsePress(Next())); break;
+                case "--data": o.DataPath = Path.GetFullPath(Next()); break;
                 case "--task":
                     string title = Next();
                     if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("--task needs a title");

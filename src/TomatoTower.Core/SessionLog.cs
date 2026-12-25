@@ -10,6 +10,11 @@ public sealed class SessionLog
 {
     readonly List<WorkSession> _sessions = [];
 
+    public SessionLog() { }
+
+    /// <summary>A log that starts with saved sessions (no <see cref="SessionAdded"/> events for them).</summary>
+    public SessionLog(IEnumerable<WorkSession> saved) => _sessions.AddRange(saved);
+
     public IReadOnlyList<WorkSession> Sessions => _sessions;
 
     public event EventHandler<WorkSession>? SessionAdded;

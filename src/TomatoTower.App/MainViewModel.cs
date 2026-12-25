@@ -26,6 +26,7 @@ public sealed class MainViewModel : ObservableObject
     bool _isMini;
     IReadOnlyList<TaskRowViewModel> _taskRows = [];
     string _newTaskTitle = "";
+    string _statusText = "";
 
     /// <param name="clock">Drives the timer and decides what "today" is.</param>
     /// <param name="animationClock">Drives block drops. The same clock in the real app; in
@@ -58,15 +59,25 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>Wires up a timer, a task list, and a session log that records each session the
     /// timer finishes against the task active at that moment.
-    /// <paramref name="zone"/> decides where "today" starts and ends.</summary>
-    public static MainViewModel Create(IClock clock, IClock animationClock, TimeZoneInfo zone)
+    /// <paramref name="zone"/> decides where "today" starts and ends. With a <paramref name="store"/>,
+    /// tasks and sessions are loaded from its file and saved back after every change; without one
+    /// everything stays in memory.</summary>
+    public static MainViewModel Create(IClock clock, IClock animationClock, TimeZoneInfo zone, DataStore? store = null)
     {
         var timer = new PomodoroTimer(clock);
-        var tasks = new TaskList();
-        var log = new SessionLog();
-        log.Track(timer, tasks);
-        return new MainViewModel(timer, log, tasks, clock, animationClock, zone);
+        var loaded = store?.Load() ?? LoadResult.Empty();
+        loaded.Log.Track(timer, loaded.Tasks);
+        var vm = new MainViewModel(timer, loaded.Log, loaded.Tasks, clock, animationClock, zone)
+        {
+            StatusText = loaded.Problem ?? "",
+        };
+        if (store is not null && loaded.SafeToSave)
+            store.KeepSaved(loaded.Tasks, loaded.Log, e => vm.StatusText = $"Couldn't save your data: {e.Message}");
+        return vm;
     }
+
+    /// <summary>A message about saving or loading, shown above the footer; empty when all is well.</summary>
+    public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
 
     public PomodoroTimer Timer => _timer;
 

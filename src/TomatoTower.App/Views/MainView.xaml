@@ -173,7 +173,21 @@
                 Content="Mini" Command="{Binding ShowMiniCommand}"
                 ToolTip="Shrink to a small timer that stays on top" />
 
-        <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Margin="0,0,0,14" Style="{StaticResource FooterText}"
-                   Text="{Binding CopyrightText}" />
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,0,0,14">
+            <!-- Only shown when loading or saving had a problem. -->
+            <TextBlock Text="{Binding StatusText}" Margin="24,0,24,6" TextWrapping="Wrap" TextAlignment="Center"
+                       FontFamily="{StaticResource TextFont}" FontSize="14" FontWeight="SemiBold">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding StatusText}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <TextBlock Style="{StaticResource FooterText}" Text="{Binding CopyrightText}" />
+        </StackPanel>
     </Grid>
 </UserControl>

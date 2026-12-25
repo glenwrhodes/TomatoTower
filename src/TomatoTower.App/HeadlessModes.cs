@@ -21,11 +21,11 @@ static class HeadlessModes
     /// <c>animation</c> drives block drops (follows video time, so drops are always visible).
     /// <c>stage</c> is what a frame shows while the mini window is up: the mini view at its
     /// real size, centred on a dark backdrop standing in for the desktop.</summary>
-    static (ManualClock clock, ManualClock animation, MainViewModel vm, MainView view, Grid stage, MiniView mini) CreateApp()
+    static (ManualClock clock, ManualClock animation, MainViewModel vm, MainView view, Grid stage, MiniView mini) CreateApp(DataStore? store)
     {
         var clock = new ManualClock(TakeStartUtc);
         var animation = new ManualClock(TakeStartUtc);
-        var vm = MainViewModel.Create(clock, animation, TimeZoneInfo.Utc);
+        var vm = MainViewModel.Create(clock, animation, TimeZoneInfo.Utc, store);
         var mini = new MiniView { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var stage = new Grid { DataContext = vm, Background = (Brush)Application.Current.FindResource("StageBackdropBrush") };
         stage.Children.Add(mini);
@@ -34,10 +34,13 @@ static class HeadlessModes
 
     public static int RunCheck()
     {
+        // A throwaway data file: check mode never touches the real one (or any --data file).
+        string dataDir = Path.Combine(Path.GetTempPath(), "TomatoTower-check-" + Guid.NewGuid().ToString("N"));
+        string dataPath = Path.Combine(dataDir, "data.json");
         try
         {
             var sw = Stopwatch.StartNew();
-            var (clock, animation, vm, view, stage, mini) = CreateApp();
+            var (clock, animation, vm, view, stage, mini) = CreateApp(new DataStore(dataPath));
 
             void Step(double minutes) { clock.Advance(TimeSpan.FromMinutes(minutes)); vm.Refresh(); }
             void Animate(TimeSpan by) { animation.Advance(by); vm.Refresh(); }
@@ -146,6 +149,20 @@ static class HeadlessModes
             CheckBlockShades(view, vm);
             CheckSwatch(view, vm, rowIndex: 3);
 
+            // Saving: everything so far is already in the data file, so starting again from it
+            // brings back the same tower (standing still, not dropping) and the same task rows.
+            Expect(File.Exists(dataPath) && !DataStore.IsDefaultPath(dataPath), "check should have saved to its own throwaway file");
+            var reopened = MainViewModel.Create(new ManualClock(clock.UtcNow), new ManualClock(clock.UtcNow), TimeZoneInfo.Utc,
+                                                new DataStore(dataPath));
+            string Tower(MainViewModel m) => string.Join(",", m.TowerBlocks.Select(b => b.Shade?.ToString() ?? "-"));
+            string TaskState(MainViewModel m) => string.Join(" | ", m.TaskRows.Select(r =>
+                $"{r.Title}{(r.IsActive ? " *" : "")}{(r.IsDone ? " done" : "")} x{r.SessionCount}"));
+            Expect(reopened.StatusText == "", $"reopening reported a problem: {reopened.StatusText}");
+            Expect(Tower(reopened) == Tower(vm) && reopened.TowerBlocks.All(b => b.IsResting) && !reopened.IsAnimating,
+                   $"reopened tower {Tower(reopened)} should match {Tower(vm)} and be at rest");
+            Expect(TaskState(reopened) == TaskState(vm), $"reopened tasks: {TaskState(reopened)} / expected {TaskState(vm)}");
+            Expect(reopened.Log.Sessions.Count == 5, $"reopened log has {reopened.Log.Sessions.Count} sessions, expected 5");
+
             // Tomorrow the tower starts again from nothing.
             vm.ToggleCommand.Execute(null);
             Step(24 * 60);
@@ -157,6 +174,7 @@ static class HeadlessModes
                                $"mini window shows time, tiny tower and colours and switches back, " +
                                $"tasks add / select / tick with the active row filled ({activeRowInk} px), " +
                                $"sessions credited to the active task with blocks and swatches in its shade, " +
+                               $"tasks and sessions saved and reopened intact (throwaway file, now deleted), " +
                                $"skipped work added none, tower empty next day; " +
                                $"rendered 1280x720 offscreen in each phase colour (digit pixels {workPixels}/{breakPixels}/{longPixels}), " +
                                $"{sw.ElapsedMilliseconds} ms");
@@ -172,14 +190,38 @@ static class HeadlessModes
             ConsoleOutput.Error("check failed: " + ex);
             return 1;
         }
+        finally
+        {
+            try { if (Directory.Exists(dataDir)) Directory.Delete(dataDir, recursive: true); }
+            catch (IOException) { /* a leftover temp folder is harmless */ }
+        }
     }
 
     public static int RunFrames(StartupOptions o)
     {
         try
         {
+            // Frames stay in memory unless given --data, and never use the real data file.
+            if (o.DataPath is not null && DataStore.IsDefaultPath(o.DataPath))
+                throw new ArgumentException("--frames won't use the real data file; give --data a different path");
+            var store = o.DataPath is null ? null : new DataStore(o.DataPath);
+
             Directory.CreateDirectory(o.FramesDir);
-            var (clock, animation, vm, view, stage, _) = CreateApp();
+            var (clock, animation, vm, view, stage, _) = CreateApp(store);
+            if (vm.StatusText != "") throw new InvalidOperationException(vm.StatusText);
+            int loadedTasks = vm.Tasks.Items.Count, loadedSessions = vm.Log.Sessions.Count;
+
+            // A take that continues from saved data starts a minute after its last session ended,
+            // so the saved sessions are in the past and still count as today.
+            var takeStart = TakeStartUtc;
+            if (vm.Log.Sessions.Count > 0)
+            {
+                long lastEnd = vm.Log.Sessions.Max(s => s.EndUtc).Ticks;
+                long nextMinute = (lastEnd + TimeSpan.TicksPerMinute - 1) / TimeSpan.TicksPerMinute * TimeSpan.TicksPerMinute;
+                var continueAt = new DateTime(nextMinute, DateTimeKind.Utc).AddMinutes(1);
+                if (continueAt > takeStart) takeStart = continueAt;
+            }
+
             var pending = new Queue<Press>(o.Presses);
             foreach (string task in o.Tasks) vm.Tasks.Add(task);
             int count = Math.Max(1, (int)Math.Round(o.Seconds * o.Fps));
@@ -189,8 +231,8 @@ static class HeadlessModes
                 // Each frame's app time comes straight from its index, so there's no drift.
                 double videoSeconds = (double)i / o.Fps;
                 long appTicks = (long)Math.Round(videoSeconds * o.Speed * TimeSpan.TicksPerSecond);
-                clock.Set(TakeStartUtc + TimeSpan.FromTicks(appTicks));
-                animation.Set(TakeStartUtc + TimeSpan.FromTicks((long)Math.Round(videoSeconds * TimeSpan.TicksPerSecond)));
+                clock.Set(takeStart + TimeSpan.FromTicks(appTicks));
+                animation.Set(takeStart + TimeSpan.FromTicks((long)Math.Round(videoSeconds * TimeSpan.TicksPerSecond)));
                 vm.Refresh();
 
                 while (pending.Count > 0 && pending.Peek().AtSeconds <= videoSeconds + 1e-9)
@@ -200,8 +242,11 @@ static class HeadlessModes
                 FrameRenderer.SavePng(bitmap, Path.Combine(o.FramesDir, $"frame_{i + 1:00000}.png"));
             }
 
+            string data = store is null
+                ? "in memory only"
+                : $"data {store.Path}: loaded {loadedTasks} tasks / {loadedSessions} sessions, saved {vm.Tasks.Items.Count} / {vm.Log.Sessions.Count}";
             ConsoleOutput.Info($"OK: wrote {count} frames ({o.Width}x{o.Height}, {o.Fps} fps, speed {o.Speed}x) to {o.FramesDir}; " +
-                               $"ended on {vm.PhaseLabel} {vm.TimeText} ({vm.Timer.State})");
+                               $"take started {takeStart:HH:mm} UTC, ended on {vm.PhaseLabel} {vm.TimeText} ({vm.Timer.State}); {data}");
             return 0;
         }
         catch (ArgumentException ex)

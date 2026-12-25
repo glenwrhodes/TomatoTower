@@ -36,6 +36,24 @@ public sealed partial class TaskList
 
     public TaskItem? Find(int id) => _items.FirstOrDefault(t => t.Id == id);
 
+    /// <summary>Rebuilds a list from saved tasks, without raising <see cref="Changed"/>. Tasks with
+    /// a blank title, a non-positive id or a repeated id are dropped. The active choice is kept
+    /// only if it names an open task. New tasks get ids after the highest one restored, so a
+    /// task's id (and with it its shade) is never reused.</summary>
+    public static TaskList Restore(IEnumerable<(int Id, string? Title, bool Done)> saved, int? activeId)
+    {
+        var list = new TaskList();
+        foreach (var (id, title, done) in saved)
+        {
+            string? clean = Clean(title);
+            if (clean is null || id <= 0 || list.Find(id) is not null) continue;
+            list._items.Add(new TaskItem(id, clean) { IsDone = done });
+            list._nextId = Math.Max(list._nextId, id + 1);
+        }
+        if (activeId is int a && list.Find(a) is { IsDone: false }) list.ActiveId = a;
+        return list;
+    }
+
     /// <summary>Adds a task. The title is trimmed, runs of whitespace become one space, and it is
     /// cut to <see cref="MaxTitleLength"/>. Returns null (and adds nothing) if the title is blank.</summary>
     public TaskItem? Add(string? title)

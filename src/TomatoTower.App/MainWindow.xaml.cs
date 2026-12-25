@@ -13,11 +13,11 @@ public partial class MainWindow : Window
     bool _everyFrame;
     MiniWindow? _mini;
 
-    public MainWindow()
+    public MainWindow(DataStore store)
     {
         InitializeComponent();
         var clock = new SystemClock();
-        _vm = MainViewModel.Create(clock, animationClock: clock, TimeZoneInfo.Local);
+        _vm = MainViewModel.Create(clock, animationClock: clock, TimeZoneInfo.Local, store);
         DataContext = _vm;
 
         // The timer computes time left from timestamps, so the tick rate only affects how
