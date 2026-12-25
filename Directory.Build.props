@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Company>Tiny Moosh Games Inc.</Company>
+    <Product>Tomato Tower</Product>
+    <Copyright>© 2026 Tiny Moosh Games Inc.</Copyright>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>

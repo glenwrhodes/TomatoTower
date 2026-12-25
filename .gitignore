@@ -1,0 +1,8 @@
+bin/
+obj/
+packages/
+frames/
+*.user
+.vs/
+TestResults/
+captures/

@@ -1,0 +1,17 @@
+<UserControl x:Class="TomatoTower.App.Views.MainView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource CreamBrush}"
+             UseLayoutRounding="True">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Style="{StaticResource TimerText}" Text="{Binding TimeText}" />
+
+        <TextBlock Grid.Row="1" Margin="0,0,0,14" Style="{StaticResource FooterText}"
+                   Text="{Binding CopyrightText}" />
+    </Grid>
+</UserControl>
