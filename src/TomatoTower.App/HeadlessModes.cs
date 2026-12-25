@@ -66,7 +66,7 @@ static class HeadlessModes
             // The new block drops in: hidden at first, then in the air above its resting place,
             // then resting on the ground once the drop is over.
             Expect(vm.IsAnimating && CountTowerPixels(view) == 0, "a new block should start hidden above the tower");
-            var restingPlace = TowerLayout.Compute(1, view.Tower.ActualWidth, view.Tower.ActualHeight)[0];
+            var restingPlace = view.Tower.SlotRects()[0];
             var restRect = new System.Windows.Rect(restingPlace.X, restingPlace.Y, restingPlace.Width, restingPlace.Height);
             double blockArea = restingPlace.Width * restingPlace.Height;
             Animate(DropAnimation.FallTime / 2);
@@ -96,8 +96,9 @@ static class HeadlessModes
             Expect(Shown() == "Break 05:00 [Pause] blocks=3", $"after two more sessions: {Shown()}");
             Animate(DropAnimation.Duration);
             int towerPixels = CountTowerPixels(view);
-            var expected = TowerLayout.Compute(3, view.Tower.ActualWidth, view.Tower.ActualHeight)
-                .Sum(b => b.Width * b.Height);
+            var expected = view.Tower.SlotRects().Take(3).Sum(b => b.Width * b.Height);
+            Expect(view.Tower.SlotRects().Count == 8 && view.Tower.SlotRects()[0].Height >= 60,
+                   $"the main tower should be laid out for 8 big blocks (block height {view.Tower.SlotRects()[0].Height:0})");
             Expect(towerPixels > expected * 0.9 && towerPixels < expected * 1.05,
                    $"tower drew {towerPixels} pixels, expected about {expected:0}");
 
@@ -149,6 +150,11 @@ static class HeadlessModes
             Animate(DropAnimation.Duration);
             CheckBlockShades(view, vm);
             CheckSwatch(view, vm, rowIndex: 3);
+
+            // Long task names wrap onto more lines instead of being cut short.
+            vm.NewTaskTitle = "Fix the login bug on the settings page before Friday's release";
+            vm.AddTaskCommand.Execute(null);
+            CheckTitleWraps(view, rowIndex: vm.TaskRows.Count - 1);
 
             // Saving: everything so far is already in the data file, so starting again from it
             // brings back the same tower (standing still, not dropping) and the same task rows.
@@ -314,7 +320,9 @@ static class HeadlessModes
         var page = ((SolidColorBrush)view.Background).Color;
         var area = view.Tower.TransformToAncestor(view)
             .TransformBounds(within ?? new System.Windows.Rect(view.Tower.RenderSize));
-        return CountPixelsInArea(bitmap, area) - CountPixelsNear(bitmap, page, tolerance: 6, area);
+        // Generous tolerance: the faint outlines of empty slots (20% ink) count as background,
+        // while real blocks (even faded no-task ones at 45%) do not.
+        return CountPixelsInArea(bitmap, area) - CountPixelsNear(bitmap, page, tolerance: 45, area);
     }
 
     static int CountPixelsInArea(BitmapSource bitmap, System.Windows.Rect area)
@@ -344,8 +352,7 @@ static class HeadlessModes
 
         var towerArea = BoundsIn(mini.Tower, stage);
         int towerPixels = CountPixelsInArea(bitmap, towerArea) - CountPixelsNear(bitmap, page, 6, towerArea);
-        double expected = TowerLayout.Compute(expectedBlocks, mini.Tower.ActualWidth, mini.Tower.ActualHeight, mini.Tower.BlockHeight)
-            .Sum(b => b.Width * b.Height);
+        double expected = mini.Tower.SlotRects().Take(expectedBlocks).Sum(b => b.Width * b.Height);
         Expect(towerPixels > expected * 0.7 && towerPixels < expected * 1.3,
                $"mini: tiny tower drew {towerPixels} px, expected about {expected:0}");
         Expect(vm.TimeText.Length == 5, "mini: time text missing");
@@ -386,7 +393,7 @@ static class HeadlessModes
         var page = ((SolidColorBrush)view.Background).Color;
         var ink = ((SolidColorBrush)view.Foreground).Color;
         var origin = BoundsIn(view.Tower, view).TopLeft;
-        var layout = TowerLayout.Compute(vm.TowerBlocks.Count, view.Tower.ActualWidth, view.Tower.ActualHeight);
+        var layout = view.Tower.SlotRects().Take(vm.TowerBlocks.Count).ToList();
         for (int i = 0; i < layout.Count; i++)
         {
             var shade = vm.TowerBlocks[i].Shade;
@@ -420,6 +427,19 @@ static class HeadlessModes
             if (CountPixelsNear(bitmap, expected, 10, middle) == CountPixelsInArea(bitmap, middle)) shown++;
         }
         return shown;
+    }
+
+    /// <summary>Checks a long task title is shown in full: wrapped onto several lines, not trimmed.</summary>
+    static void CheckTitleWraps(MainView view, int rowIndex)
+    {
+        FrameRenderer.Render(view, 1280, 720);
+        var container = (ContentPresenter)view.TaskItems.ItemContainerGenerator.ContainerFromIndex(rowIndex);
+        var title = (TextBlock)container.ContentTemplate.FindName("Title", container);
+        Expect(title.TextTrimming == TextTrimming.None && title.TextWrapping == TextWrapping.Wrap,
+               "tasks: titles should wrap, not be trimmed");
+        Expect(title.ActualHeight >= 2 * title.LineHeight - 0.5,
+               $"tasks: a long title should wrap onto more lines (height {title.ActualHeight:0})");
+        Expect(BoundsIn(title, view).Right <= 340, "tasks: a long title should stay inside the task panel");
     }
 
     /// <summary>Checks a task row's swatch shows the same shade its blocks use.</summary>

@@ -10,10 +10,11 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+        <!-- Tasks | timer | tower. The tower takes all the width that's left, at full height. -->
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="300" />
+            <ColumnDefinition Width="340" />
+            <ColumnDefinition Width="430" />
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="360" />
         </Grid.ColumnDefinitions>
 
         <!-- Tasks: add box, then the list. The active task's row is filled with the ink colour. -->
@@ -75,9 +76,11 @@
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <Button Grid.Column="0" Style="{StaticResource TickButton}" Margin="0,0,10,0"
+                                            <!-- Tick and swatch line up with the title's first line, so long
+                                                 titles can wrap onto more lines below. -->
+                                            <Button Grid.Column="0" Style="{StaticResource TickButton}" Margin="0,8,10,8"
+                                                    VerticalAlignment="Top"
                                                     Foreground="{Binding (TextElement.Foreground), ElementName=Row}"
                                                     Command="{Binding ToggleDoneCommand}"
                                                     ToolTip="{Binding TickHint}" AutomationProperties.Name="{Binding TickHint}" />
@@ -85,15 +88,16 @@
                                                     Foreground="{Binding (TextElement.Foreground), ElementName=Row}"
                                                     Command="{Binding SelectCommand}"
                                                     ToolTip="{Binding SelectHint}" AutomationProperties.Name="{Binding Title}">
-                                                <TextBlock x:Name="Title" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                <StackPanel>
+                                                    <TextBlock x:Name="Title" Text="{Binding Title}" TextWrapping="Wrap" LineHeight="20" />
+                                                    <TextBlock x:Name="ActiveTag" Text="Active" Margin="0,2,0,0"
+                                                               FontSize="12" FontWeight="SemiBold" Opacity="0.85" Visibility="Collapsed" />
+                                                </StackPanel>
                                             </Button>
-                                            <TextBlock x:Name="ActiveTag" Grid.Column="2" Text="Active" Margin="8,0,0,0"
-                                                       VerticalAlignment="Center" FontFamily="{StaticResource TextFont}"
-                                                       FontSize="12" FontWeight="SemiBold" Opacity="0.85" Visibility="Collapsed" />
                                             <!-- The task's shade (as a little block, outlined in the page colour so it
                                                  shows on the filled active row too) and its finished-session count. -->
-                                            <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="8,0,0,0"
-                                                        VerticalAlignment="Center" ToolTip="{Binding SessionHint}">
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="10,12,0,0"
+                                                        VerticalAlignment="Top" ToolTip="{Binding SessionHint}">
                                                 <Border x:Name="Swatch" Width="18" Height="11" CornerRadius="3" BorderThickness="1.5"
                                                         BorderBrush="{Binding Background, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                                     <Border.Background>
@@ -132,7 +136,7 @@
         </Grid>
 
         <!-- Timer | Stats tabs -->
-        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center"
+        <StackPanel Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Center"
                     VerticalAlignment="Top" Margin="0,14,0,0">
             <Button Style="{StaticResource TabChip}" Content="Timer" Tag="{Binding IsTimer}"
                     Command="{Binding ShowTimerCommand}" ToolTip="Timer and today's tower" />
@@ -169,15 +173,16 @@
                         Background="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
                         Foreground="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Page}"
                         Content="{Binding ToggleText}" Command="{Binding ToggleCommand}" />
-                <Button Style="{StaticResource GhostPillButton}" Margin="16,0,0,0"
+                <Button Style="{StaticResource GhostPillButton}" Margin="12,0,0,0"
                         Foreground="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
                         BorderBrush="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
                         Content="Skip" Command="{Binding SkipCommand}" />
             </StackPanel>
         </StackPanel>
 
-        <!-- Today's tower: blocks stand on a ground line, with a caption underneath. -->
-        <Grid Grid.Row="0" Grid.Column="2" Margin="0,56,48,8"
+        <!-- Today's tower, the centrepiece: full height beside the timer, big blocks, laid out
+             for an 8-block day with the empty slots outlined faintly. Ground line and caption below. -->
+        <Grid Grid.Row="0" Grid.Column="2" Margin="8,68,48,4"
               Visibility="{Binding IsTimer, Converter={StaticResource VisibleWhen}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
@@ -185,12 +190,13 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <views:TowerView x:Name="Tower" x:FieldModifier="public" Grid.Row="0"
+                             BlockHeight="96" MinSlots="8"
                              Blocks="{Binding TowerBlocks}"
                              Palette="{Binding Phase, Converter={StaticResource PhasePalette}}"
                              Fill="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}" />
-            <Border Grid.Row="1" Height="6" CornerRadius="3" Margin="0,4,0,0"
+            <Border Grid.Row="1" Height="8" CornerRadius="4" Margin="0,6,0,0"
                     Background="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}" />
-            <TextBlock Grid.Row="2" Margin="0,12,0,0" Style="{StaticResource TowerCaptionText}"
+            <TextBlock Grid.Row="2" Margin="0,10,0,0" Style="{StaticResource TowerCaptionText}"
                        Text="{Binding TowerCaption}" />
         </Grid>
 

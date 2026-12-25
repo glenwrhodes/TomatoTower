@@ -45,7 +45,7 @@
     <!-- Text takes its colour from the page's ink (inherited Foreground). -->
     <Style x:Key="TimerText" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
-        <Setter Property="FontSize" Value="168" />
+        <Setter Property="FontSize" Value="156" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="HorizontalAlignment" Value="Center" />
@@ -61,7 +61,7 @@
 
     <Style x:Key="TowerCaptionText" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
-        <Setter Property="FontSize" Value="18" />
+        <Setter Property="FontSize" Value="22" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="TextAlignment" Value="Center" />
         <Setter Property="TextWrapping" Value="Wrap" />
@@ -85,7 +85,7 @@
         <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
         <Setter Property="FontSize" Value="22" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Width" Value="200" />
+        <Setter Property="Width" Value="180" />
         <Setter Property="Height" Value="64" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />

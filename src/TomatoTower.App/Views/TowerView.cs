@@ -19,6 +19,25 @@ public sealed class TowerView : FrameworkElement
     /// <summary>Opacity of blocks from sessions that had no task.</summary>
     const double NoTaskOpacity = 0.45;
 
+    /// <summary>Opacity of the outline drawn for an empty slot.</summary>
+    const double EmptySlotOpacity = 0.2;
+
+    public static readonly DependencyProperty MinSlotsProperty = DependencyProperty.Register(
+        nameof(MinSlots), typeof(int), typeof(TowerView),
+        new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>The tower is laid out for at least this many blocks; slots not yet filled are
+    /// drawn as faint outlines, so the tower shows its full height from the first session.</summary>
+    public int MinSlots
+    {
+        get => (int)GetValue(MinSlotsProperty);
+        set => SetValue(MinSlotsProperty, value);
+    }
+
+    /// <summary>Every slot as drawn, bottom first (blocks, then empty slots), in this element's coordinates.</summary>
+    public IReadOnlyList<BlockRect> SlotRects() =>
+        TowerLayout.Slots((Blocks ?? []).Count, ActualWidth, ActualHeight, BlockHeight, MinSlots);
+
     public static readonly DependencyProperty BlockHeightProperty = DependencyProperty.Register(
         nameof(BlockHeight), typeof(double), typeof(TowerView),
         new FrameworkPropertyMetadata(TowerLayout.BlockHeight, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -66,10 +85,25 @@ public sealed class TowerView : FrameworkElement
     {
         var blocks = Blocks ?? [];
         var palette = Palette ?? [];
-        var layout = TowerLayout.Compute(blocks.Count, ActualWidth, ActualHeight, BlockHeight);
+        var layout = SlotRects();
         double dropStartAboveArea = BlockHeight * 0.6;   // a dropping block starts just above the area
 
-        for (int i = 0; i < layout.Count; i++)
+        // Empty slots first, as faint outlines in the ink colour.
+        if (layout.Count > blocks.Count)
+        {
+            var outline = new Pen(Fill, Math.Max(1.5, BlockHeight * 0.025));
+            outline.Freeze();
+            dc.PushOpacity(EmptySlotOpacity);
+            for (int i = blocks.Count; i < layout.Count; i++)
+            {
+                var b = layout[i];
+                double inset = outline.Thickness / 2, radius = Math.Min(BlockHeight * 0.15, b.Height / 3);
+                dc.DrawRoundedRectangle(null, outline, new Rect(b.X + inset, b.Y + inset, b.Width - 2 * inset, b.Height - 2 * inset), radius, radius);
+            }
+            dc.Pop();
+        }
+
+        for (int i = 0; i < blocks.Count; i++)
         {
             var b = layout[i];
             var block = blocks[i];

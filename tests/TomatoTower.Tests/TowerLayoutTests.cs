@@ -58,6 +58,35 @@ public class TowerLayoutTests
     }
 
     [Fact]
+    public void Minimum_slots_give_a_young_tower_its_full_height_shape()
+    {
+        // Big blocks, laid out for an 8-block day: 3 blocks today still use 8-slot sizing.
+        var slots = TowerLayout.Slots(3, W, H, blockHeight: 96, minSlots: 8);
+        var blocks = TowerLayout.Compute(3, W, H, blockHeight: 96, minSlots: 8);
+        Assert.Equal(8, slots.Count);
+        Assert.Equal(slots.Take(3), blocks);
+        Assert.Equal(0, slots[^1].Y, 6);                        // the 8 slots fill the area
+        Assert.True(blocks[0].Height > TowerLayout.BlockHeight); // bigger than the old 40
+        Assert.Equal(blocks[0], TowerLayout.Compute(5, W, H, 96, 8)[0]); // blocks don't move as the day goes on
+    }
+
+    [Fact]
+    public void Past_the_minimum_the_tower_shrinks_to_fit_as_before()
+    {
+        var ten = TowerLayout.Slots(10, W, H, blockHeight: 96, minSlots: 8);
+        Assert.Equal(10, ten.Count);
+        Assert.Equal(0, ten[^1].Y, 6);
+        Assert.True(ten[0].Height < TowerLayout.Slots(8, W, H, 96, 8)[0].Height);
+    }
+
+    [Fact]
+    public void Big_blocks_never_grow_past_their_largest_size()
+    {
+        var b = TowerLayout.Compute(1, W, 2000, blockHeight: 96, minSlots: 8)[0];
+        Assert.Equal(96, b.Height);
+    }
+
+    [Fact]
     public void The_same_count_always_gives_the_same_tower_and_adding_a_block_keeps_the_rest()
     {
         var five = TowerLayout.Compute(5, W, H);
