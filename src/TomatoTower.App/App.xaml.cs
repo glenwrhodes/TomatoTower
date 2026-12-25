@@ -21,6 +21,23 @@ public partial class App : Application
             return;
         }
 
+        // --check and --frames run unattended (CI, scripts). Any error that slips past them must
+        // print and exit non-zero, never stop on an error dialog nobody can click.
+        if (options.Mode != AppMode.Normal)
+        {
+            DispatcherUnhandledException += (_, ex) =>
+            {
+                ConsoleOutput.Error("unexpected error: " + ex.Exception);
+                ex.Handled = true;
+                Shutdown(1);
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, ex) =>
+            {
+                ConsoleOutput.Error("unexpected error: " + ex.ExceptionObject);
+                Environment.Exit(1);
+            };
+        }
+
         switch (options.Mode)
         {
             case AppMode.Check:

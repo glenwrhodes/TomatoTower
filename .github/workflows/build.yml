@@ -1,0 +1,72 @@
+# Builds Tomato Tower, tests it, packs the download and checks the download works from an
+# empty folder. Every push to main also publishes it as a GitHub release (tag build-<run>),
+# so https://github.com/glenwrhodes/TomatoTower/releases/latest is always the newest build.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+      VERSION: 1.0.${{ github.run_number }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build -c Release --no-restore -p:Version=${{ env.VERSION }}
+
+      - name: Unit tests
+        run: dotnet test -c Release --no-build
+
+      - name: App self-check (--check, no window)
+        run: ./tools/run_check.ps1 -Exe src/TomatoTower.App/bin/Release/net8.0-windows/TomatoTower.exe
+
+      - name: Pack self-contained zip
+        run: ./tools/pack.ps1 -Version ${{ env.VERSION }}
+
+      - name: Test the zip from an empty folder
+        run: ./tools/verify_package.ps1 -Zip dist/TomatoTower-windows.zip
+
+      - name: Keep the zip as a build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: TomatoTower-windows
+          path: dist/TomatoTower-windows.zip
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "build-${{ github.run_number }}" dist/TomatoTower-windows.zip
+          --target "${{ github.sha }}"
+          --title "Tomato Tower ${{ env.VERSION }}"
+          --notes "Download TomatoTower-windows.zip, unzip it and run TomatoTower.exe. Nothing to install and no .NET needed. Windows 10 or 11, x64. Built from ${{ github.sha }}."
+          --latest
