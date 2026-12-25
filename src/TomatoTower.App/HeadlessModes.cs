@@ -14,8 +14,9 @@ namespace TomatoTower.App;
 /// or on the machine's time zone.</summary>
 static class HeadlessModes
 {
-    /// <summary>The fixed moment every headless run starts at.</summary>
-    static readonly DateTime TakeStartUtc = new(2026, 1, 5, 9, 0, 0, DateTimeKind.Utc);
+    /// <summary>The fixed moment every headless run starts at: a Thursday, so the week chart has
+    /// earlier days (Monday to Wednesday) before today.</summary>
+    static readonly DateTime TakeStartUtc = new(2026, 1, 8, 9, 0, 0, DateTimeKind.Utc);
 
     /// <summary>Two manual clocks: <c>clock</c> drives the timer (sped up by --speed), and
     /// <c>animation</c> drives block drops (follows video time, so drops are always visible).
@@ -163,6 +164,28 @@ static class HeadlessModes
             Expect(TaskState(reopened) == TaskState(vm), $"reopened tasks: {TaskState(reopened)} / expected {TaskState(vm)}");
             Expect(reopened.Log.Sessions.Count == 5, $"reopened log has {reopened.Log.Sessions.Count} sessions, expected 5");
 
+            // Stats: this week's chart; today's bar is today's tower (same shades, same order),
+            // and the bars grow in from nothing.
+            vm.ShowStatsCommand.Execute(null);
+            Expect(vm.IsStats && !vm.IsTimer && vm.IsAnimating && vm.ChartSecondsSinceOpen == 0,
+                   $"opening Stats: stats={vm.IsStats} animating={vm.IsAnimating} t={vm.ChartSecondsSinceOpen}");
+            var week = vm.StatsWeek ?? throw new CheckFailed("Stats has no week");
+            int todayIndex = vm.Today.DayNumber - week.Monday.DayNumber;
+            Expect(week.Monday.DayOfWeek == DayOfWeek.Monday && todayIndex == 3, $"week starts {week.Monday}, today is column {todayIndex}");
+            Expect(week.Days[todayIndex].Shades.SequenceEqual(vm.TowerBlocks.Select(b => b.Shade)),
+                   "today's bar should stack the same shades in the same order as today's tower");
+            Expect(week.Total == 5 && vm.StatsSummary.Contains("5 sessions") && vm.StatsSummary.Contains("2 h 5 min"),
+                   $"summary: {vm.StatsSummary}");
+            Expect(CheckTodaysBar(view, vm, todayIndex) == 0, "bars should start with no height");
+            Animate(ChartAnimation.Duration / 2);
+            Expect(vm.IsAnimating && vm.ChartSecondsSinceOpen > 0, "bars should still be growing halfway");
+            Animate(ChartAnimation.Duration);
+            Expect(!vm.IsAnimating && double.IsPositiveInfinity(vm.ChartSecondsSinceOpen), "bars should have finished growing");
+            int barSegments = CheckTodaysBar(view, vm, todayIndex);
+            Expect(barSegments == 5, $"today's bar shows {barSegments} segments in their shades, expected 5");
+            vm.ShowTimerCommand.Execute(null);
+            Expect(vm.IsTimer && !vm.IsStats, "Timer should switch back from Stats");
+
             // Tomorrow the tower starts again from nothing.
             vm.ToggleCommand.Execute(null);
             Step(24 * 60);
@@ -175,6 +198,7 @@ static class HeadlessModes
                                $"tasks add / select / tick with the active row filled ({activeRowInk} px), " +
                                $"sessions credited to the active task with blocks and swatches in its shade, " +
                                $"tasks and sessions saved and reopened intact (throwaway file, now deleted), " +
+                               $"week chart grows in with today's bar matching the tower, " +
                                $"skipped work added none, tower empty next day; " +
                                $"rendered 1280x720 offscreen in each phase colour (digit pixels {workPixels}/{breakPixels}/{longPixels}), " +
                                $"{sw.ElapsedMilliseconds} ms");
@@ -224,6 +248,7 @@ static class HeadlessModes
 
             var pending = new Queue<Press>(o.Presses);
             foreach (string task in o.Tasks) vm.Tasks.Add(task);
+            int demoSessions = o.DemoWeek ? DemoWeek.Fill(vm.Tasks, vm.Log, takeStart, TimeZoneInfo.Utc) : 0;
             int count = Math.Max(1, (int)Math.Round(o.Seconds * o.Fps));
 
             for (int i = 0; i < count; i++)
@@ -243,7 +268,7 @@ static class HeadlessModes
             }
 
             string data = store is null
-                ? "in memory only"
+                ? (o.DemoWeek ? $"in memory only, with {demoSessions} made-up sessions earlier this week" : "in memory only")
                 : $"data {store.Path}: loaded {loadedTasks} tasks / {loadedSessions} sessions, saved {vm.Tasks.Items.Count} / {vm.Log.Sessions.Count}";
             ConsoleOutput.Info($"OK: wrote {count} frames ({o.Width}x{o.Height}, {o.Fps} fps, speed {o.Speed}x) to {o.FramesDir}; " +
                                $"take started {takeStart:HH:mm} UTC, ended on {vm.PhaseLabel} {vm.TimeText} ({vm.Timer.State}); {data}");
@@ -374,6 +399,29 @@ static class HeadlessModes
         }
     }
 
+    /// <summary>Renders the main view and counts how many of today's bar segments are drawn in
+    /// their task's shade (faded ink for no task), sampling the middle of each segment.</summary>
+    static int CheckTodaysBar(MainView view, MainViewModel vm, int todayIndex)
+    {
+        var bitmap = FrameRenderer.Render(view, 1280, 720);
+        var page = ((SolidColorBrush)view.Background).Color;
+        var ink = ((SolidColorBrush)view.Foreground).Color;
+        var chart = view.Chart;
+        var geo = chart.Geometry ?? throw new CheckFailed("the chart has no data");
+        var plot = chart.PlotArea;
+        var origin = BoundsIn(chart, view).TopLeft;
+        var day = vm.StatsWeek!.Days[todayIndex];
+        int shown = 0;
+        for (int j = 0; j < day.Count; j++)
+        {
+            var s = geo.Bars[todayIndex].Segments[j];
+            var expected = day.Shades[j] is int k ? ((SolidColorBrush)ShadePalette.For(vm.Phase, k)).Color : Mix(ink, page, 0.45);
+            var middle = new Rect(origin.X + plot.X + s.X + s.Width / 2 - 4, origin.Y + plot.Y + s.Y + s.Height / 2 - 4, 8, 8);
+            if (CountPixelsNear(bitmap, expected, 10, middle) == CountPixelsInArea(bitmap, middle)) shown++;
+        }
+        return shown;
+    }
+
     /// <summary>Checks a task row's swatch shows the same shade its blocks use.</summary>
     static void CheckSwatch(MainView view, MainViewModel vm, int rowIndex)
     {
@@ -413,6 +461,8 @@ static class HeadlessModes
             case PressAction.Skip: vm.SkipCommand.Execute(null); return;
             case PressAction.Mini: vm.ShowMiniCommand.Execute(null); return;
             case PressAction.Main: vm.ShowMainCommand.Execute(null); return;
+            case PressAction.Stats: vm.ShowStatsCommand.Execute(null); return;
+            case PressAction.Timer: vm.ShowTimerCommand.Execute(null); return;
             case PressAction.Add:
                 vm.NewTaskTitle = press.Argument!;
                 vm.AddTaskCommand.Execute(null);

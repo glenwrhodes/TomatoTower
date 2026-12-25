@@ -27,6 +27,13 @@ public sealed class MainViewModel : ObservableObject
     IReadOnlyList<TaskRowViewModel> _taskRows = [];
     string _newTaskTitle = "";
     string _statusText = "";
+    bool _isStats;
+    Week? _statsWeek;
+    (int Sessions, DateOnly Day) _statsKey = (-1, default);
+    DateTime? _statsOpenedAt;                 // on the animation clock, while bars are growing
+    double _chartSecondsSinceOpen = double.PositiveInfinity;
+    string _statsSummary = "";
+    DateOnly _today;
 
     /// <param name="clock">Drives the timer and decides what "today" is.</param>
     /// <param name="animationClock">Drives block drops. The same clock in the real app; in
@@ -41,13 +48,28 @@ public sealed class MainViewModel : ObservableObject
         _zone = zone;
         _log.SessionAdded += (_, session) =>
         {
-            _dropStartedAt[session] = _animationClock.UtcNow;
+            // Only today's sessions are in the tower, so only they drop in.
+            if (SessionLog.DayOf(session.EndUtc, _zone) == SessionLog.DayOf(_clock.UtcNow, _zone))
+                _dropStartedAt[session] = _animationClock.UtcNow;
             RebuildTaskRows();   // a task's session count just went up
         };
         ToggleCommand = new RelayCommand(() => { _timer.Toggle(); Refresh(); });
         SkipCommand = new RelayCommand(() => { _timer.Skip(); Refresh(); });
         ShowMiniCommand = new RelayCommand(() => IsMini = true);
         ShowMainCommand = new RelayCommand(() => IsMini = false);
+        ShowStatsCommand = new RelayCommand(() =>
+        {
+            if (IsStats) return;
+            IsStats = true;
+            _statsOpenedAt = _animationClock.UtcNow;   // bars grow in from here
+            Refresh();
+        });
+        ShowTimerCommand = new RelayCommand(() =>
+        {
+            IsStats = false;
+            _statsOpenedAt = null;
+            Refresh();
+        });
         AddTaskCommand = new RelayCommand(() =>
         {
             if (_tasks.Add(NewTaskTitle) is not null) NewTaskTitle = "";
@@ -138,6 +160,34 @@ public sealed class MainViewModel : ObservableObject
 
     public ICommand ShowMainCommand { get; }
 
+    /// <summary>True when the main window shows the weekly chart instead of the timer and tower.</summary>
+    public bool IsStats
+    {
+        get => _isStats;
+        private set
+        {
+            if (Set(ref _isStats, value)) OnPropertyChanged(nameof(IsTimer));
+        }
+    }
+
+    public bool IsTimer => !_isStats;
+
+    public ICommand ShowStatsCommand { get; }
+
+    public ICommand ShowTimerCommand { get; }
+
+    /// <summary>This week's chart data (Monday to Sunday). Kept up to date while Stats is showing.</summary>
+    public Week? StatsWeek { get => _statsWeek; private set => Set(ref _statsWeek, value); }
+
+    /// <summary>Seconds since Stats opened while the bars are growing; +infinity once grown.</summary>
+    public double ChartSecondsSinceOpen { get => _chartSecondsSinceOpen; private set => Set(ref _chartSecondsSinceOpen, value); }
+
+    /// <summary>e.g. "5 – 11 Jan · 12 sessions · 5 h focus"</summary>
+    public string StatsSummary { get => _statsSummary; private set => Set(ref _statsSummary, value); }
+
+    /// <summary>Today's date in the user's time zone (the chart highlights it).</summary>
+    public DateOnly Today { get => _today; private set => Set(ref _today, value); }
+
     public string CopyrightText { get; } =
         typeof(MainViewModel).Assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright
         ?? "© 2026 Tiny Moosh Games Inc.";
@@ -195,8 +245,10 @@ public sealed class MainViewModel : ObservableObject
             moving = true;
         }
         if (!blocks.SequenceEqual(TowerBlocks)) TowerBlocks = blocks;
-        IsAnimating = moving;
+        bool chartGrowing = RefreshStats(today, animationNow);
+        IsAnimating = moving || chartGrowing;
 
+        Today = today;
         TodayBlocks = sessions.Count;
         TowerCaption = TodayBlocks switch
         {
@@ -204,5 +256,51 @@ public sealed class MainViewModel : ObservableObject
             1 => "1 block today",
             int n => $"{n} blocks today",
         };
+    }
+
+    /// <summary>Keeps the week chart current while Stats is showing. Returns true while its bars
+    /// are still growing in.</summary>
+    bool RefreshStats(DateOnly today, DateTime animationNow)
+    {
+        if (!IsStats)
+        {
+            ChartSecondsSinceOpen = double.PositiveInfinity;
+            return false;
+        }
+
+        // Rebuilt only when a session is added or the day changes, not on every tick.
+        var key = (_log.Sessions.Count, today);
+        if (key != _statsKey)
+        {
+            _statsKey = key;
+            var week = WeeklyStats.For(_log.Sessions, today, _zone);
+            StatsWeek = week;
+            StatsSummary = Summary(week);
+        }
+
+        if (_statsOpenedAt is DateTime opened)
+        {
+            var since = animationNow - opened;
+            if (!ChartAnimation.IsFinished(since))
+            {
+                ChartSecondsSinceOpen = Math.Max(0, since.TotalSeconds);
+                return true;
+            }
+            _statsOpenedAt = null;
+        }
+        ChartSecondsSinceOpen = double.PositiveInfinity;
+        return false;
+    }
+
+    static string Summary(Week week)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        string range = week.Monday.Month == week.Sunday.Month
+            ? $"{week.Monday.Day} – {week.Sunday.ToString("d MMM", c)}"
+            : $"{week.Monday.ToString("d MMM", c)} – {week.Sunday.ToString("d MMM", c)}";
+        string sessions = week.Total == 1 ? "1 session" : $"{week.Total} sessions";
+        int minutes = (int)Math.Round(week.TotalFocus.TotalMinutes);
+        string focus = minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
+        return $"{range} · {sessions} · {focus} of focus";
     }
 }

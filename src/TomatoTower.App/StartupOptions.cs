@@ -5,7 +5,7 @@ namespace TomatoTower.App;
 
 public enum AppMode { Normal, Check, Frames }
 
-public enum PressAction { Start, Pause, Toggle, Skip, Mini, Main, Select, Done, Undone, Add }
+public enum PressAction { Start, Pause, Toggle, Skip, Mini, Main, Select, Done, Undone, Add, Stats, Timer }
 
 /// <summary>A scripted press in a --frames take, at a time measured in take (video) seconds.
 /// <see cref="Argument"/> is the row number for select/done/undone and the title for add.</summary>
@@ -34,7 +34,10 @@ public sealed record Press(double AtSeconds, PressAction Action, string? Argumen
 ///                                                             size centred on a backdrop) or back
 ///                                 select:N                    make task row N (from 1) the active task
 ///                                 done:N, undone:N            tick task row N off, or back on
-///                                 add:TITLE                   add a task (TITLE may contain colons)</summary>
+///                                 add:TITLE                   add a task (TITLE may contain colons)
+///                                 stats, timer                switch to the weekly chart, or back
+///       --demo-week             fill this week's earlier days with made-up sessions (in memory only;
+///                               not allowed with --data). Adds three demo tasks if there are none.</summary>
 public sealed class StartupOptions
 {
     readonly List<Press> _presses = [];
@@ -53,6 +56,9 @@ public sealed class StartupOptions
 
     /// <summary>The --data file, or null if none was given.</summary>
     public string? DataPath { get; private set; }
+
+    /// <summary>--demo-week: made-up sessions for this week's earlier days.</summary>
+    public bool DemoWeek { get; private set; }
 
     /// <summary>Presses in time order (ties keep the order given on the command line).</summary>
     public IReadOnlyList<Press> Presses => _presses.OrderBy(p => p.AtSeconds).ToList();
@@ -77,6 +83,7 @@ public sealed class StartupOptions
                 case "--start": o._presses.Add(new Press(0, PressAction.Start)); break;
                 case "--press": o._presses.Add(ParsePress(Next())); break;
                 case "--data": o.DataPath = Path.GetFullPath(Next()); break;
+                case "--demo-week": o.DemoWeek = true; break;
                 case "--task":
                     string title = Next();
                     if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("--task needs a title");
@@ -91,6 +98,8 @@ public sealed class StartupOptions
                 default: throw new ArgumentException($"Unknown argument: {a}");
             }
         }
+        if (o.DemoWeek && o.DataPath is not null)
+            throw new ArgumentException("--demo-week makes up sessions in memory only; it can't be used with --data");
         return o;
     }
 
