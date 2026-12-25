@@ -108,6 +108,7 @@ public class PomodoroTimerTests
 
         var e = Assert.Single(_completed);
         Assert.Equal(Phase.Work, e.Phase);
+        Assert.Equal(T0, e.StartedUtc);
         Assert.Equal(T0 + Min(25), e.EndedUtc);
         Assert.False(e.Skipped);
     }
@@ -152,6 +153,7 @@ public class PomodoroTimerTests
         Assert.Equal(Phase.Work, t.Phase);
         Assert.Equal(Min(22), t.Remaining);
         Assert.Equal([T0 + Min(25), T0 + Min(30)], _completed.Select(e => e.EndedUtc));
+        Assert.Equal([T0, T0 + Min(25)], _completed.Select(e => e.StartedUtc)); // the break started when work ended
     }
 
     [Fact]

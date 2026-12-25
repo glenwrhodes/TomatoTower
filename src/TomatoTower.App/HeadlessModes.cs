@@ -8,7 +8,8 @@ using TomatoTower.Core;
 namespace TomatoTower.App;
 
 /// <summary>--check and --frames. Neither creates a Window, and neither plays sound.
-/// Both run on a <see cref="ManualClock"/>, so their results don't depend on real time.</summary>
+/// Both run on a <see cref="ManualClock"/> in UTC, so their results don't depend on real time
+/// or on the machine's time zone.</summary>
 static class HeadlessModes
 {
     /// <summary>The fixed moment every headless run starts at.</summary>
@@ -17,7 +18,7 @@ static class HeadlessModes
     static (ManualClock clock, MainViewModel vm, MainView view) CreateApp()
     {
         var clock = new ManualClock(TakeStartUtc);
-        var vm = new MainViewModel(new PomodoroTimer(clock));
+        var vm = MainViewModel.Create(clock, TimeZoneInfo.Utc);
         return (clock, vm, new MainView { DataContext = vm });
     }
 
@@ -29,35 +30,55 @@ static class HeadlessModes
             var (clock, vm, view) = CreateApp();
 
             void Step(double minutes) { clock.Advance(TimeSpan.FromMinutes(minutes)); vm.Refresh(); }
-            string Shown() => $"{vm.PhaseLabel} {vm.TimeText} [{vm.ToggleText}]";
+            string Shown() => $"{vm.PhaseLabel} {vm.TimeText} [{vm.ToggleText}] blocks={vm.TodayBlocks}";
 
             // Drive the timer through the same commands the buttons use.
-            Expect(Shown() == "Work 25:00 [Start]", $"initial state: {Shown()}");
+            Expect(Shown() == "Work 25:00 [Start] blocks=0", $"initial state: {Shown()}");
             int workPixels = RenderAndCheckColours(view, Phase.Work);
+            Expect(CountTowerPixels(view) == 0, "the tower should be empty before any session finishes");
 
             vm.ToggleCommand.Execute(null);
             Step(1);
-            Expect(Shown() == "Work 24:00 [Pause]", $"after 1 min running: {Shown()}");
+            Expect(Shown() == "Work 24:00 [Pause] blocks=0", $"after 1 min running: {Shown()}");
             vm.ToggleCommand.Execute(null);
             Step(10);
-            Expect(Shown() == "Work 24:00 [Resume]", $"after pausing: {Shown()}");
+            Expect(Shown() == "Work 24:00 [Resume] blocks=0", $"after pausing: {Shown()}");
             vm.ToggleCommand.Execute(null);
             Step(24);
-            Expect(Shown() == "Break 05:00 [Pause]", $"when work runs out: {Shown()}");
+            Expect(Shown() == "Break 05:00 [Pause] blocks=1", $"when work runs out: {Shown()}");
             int breakPixels = RenderAndCheckColours(view, Phase.ShortBreak);
             Step(5);
-            Expect(Shown() == "Work 25:00 [Pause]", $"when the break runs out: {Shown()}");
+            Expect(Shown() == "Work 25:00 [Pause] blocks=1", $"when the break runs out: {Shown()}");
 
-            // Breaks 2, 3 and 4 by skipping; the 4th is long.
+            // Breaks 2, 3 and 4 by skipping; the 4th is long. Skipped work adds no blocks.
             for (int i = 0; i < 3; i++)
             {
                 vm.SkipCommand.Execute(null);
                 if (i < 2) vm.SkipCommand.Execute(null);
             }
-            Expect(Shown() == "Long break 15:00 [Pause]", $"on the 4th break: {Shown()}");
+            Expect(Shown() == "Long break 15:00 [Pause] blocks=1", $"on the 4th break: {Shown()}");
             int longPixels = RenderAndCheckColours(view, Phase.LongBreak);
 
+            // Two more sessions run out: three blocks, drawn where TowerLayout puts them.
+            Step(15);
+            Step(25);
+            Step(5);
+            Step(25);
+            Expect(Shown() == "Break 05:00 [Pause] blocks=3", $"after two more sessions: {Shown()}");
+            int towerPixels = CountTowerPixels(view);
+            var expected = TowerLayout.Compute(3, view.Tower.ActualWidth, view.Tower.ActualHeight)
+                .Sum(b => b.Width * b.Height);
+            Expect(towerPixels > expected * 0.9 && towerPixels < expected * 1.05,
+                   $"tower drew {towerPixels} pixels, expected about {expected:0}");
+
+            // Tomorrow the tower starts again from nothing.
+            vm.ToggleCommand.Execute(null);
+            Step(24 * 60);
+            Expect(vm.TodayBlocks == 0 && CountTowerPixels(view) == 0, $"next day: {Shown()}");
+            Expect(vm.Log.Sessions.Count == 3, $"log should still hold 3 sessions, has {vm.Log.Sessions.Count}");
+
             ConsoleOutput.Info($"OK: work -> break -> work, pause, skip and long break all behaved; " +
+                               $"3 finished sessions stacked 3 blocks ({towerPixels} px), skipped work added none, tower empty next day; " +
                                $"rendered 1280x720 offscreen in each phase colour (digit pixels {workPixels}/{breakPixels}/{longPixels}), " +
                                $"{sw.ElapsedMilliseconds} ms");
             return 0;
@@ -126,6 +147,24 @@ static class HeadlessModes
         int digitPixels = CountPixelsNear(bitmap, ink, tolerance: 24, digitsArea);
         Expect(digitPixels >= 2000, $"{phase}: only {digitPixels} ink-coloured pixels in the time display");
         return digitPixels;
+    }
+
+    /// <summary>Renders the view and counts pixels inside the tower area that differ from the
+    /// page colour, i.e. the area covered by blocks.</summary>
+    static int CountTowerPixels(MainView view)
+    {
+        var bitmap = FrameRenderer.Render(view, 1280, 720);
+        var page = ((SolidColorBrush)view.Background).Color;
+        var area = view.Tower.TransformToAncestor(view)
+            .TransformBounds(new System.Windows.Rect(view.Tower.RenderSize));
+        return CountPixelsInArea(bitmap, area) - CountPixelsNear(bitmap, page, tolerance: 6, area);
+    }
+
+    static int CountPixelsInArea(BitmapSource bitmap, System.Windows.Rect area)
+    {
+        int x0 = Math.Max(0, (int)area.Left), x1 = Math.Min(bitmap.PixelWidth, (int)Math.Ceiling(area.Right));
+        int y0 = Math.Max(0, (int)area.Top), y1 = Math.Min(bitmap.PixelHeight, (int)Math.Ceiling(area.Bottom));
+        return Math.Max(0, x1 - x0) * Math.Max(0, y1 - y0);
     }
 
     /// <summary>Presses go through the buttons' commands. Start and Pause only press when

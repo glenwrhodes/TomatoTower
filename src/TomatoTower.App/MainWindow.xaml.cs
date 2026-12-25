@@ -11,7 +11,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        var vm = new MainViewModel(new PomodoroTimer(new SystemClock()));
+        var vm = MainViewModel.Create(new SystemClock(), TimeZoneInfo.Local);
         DataContext = vm;
 
         // The timer computes time left from timestamps, so the tick rate only affects how

@@ -26,9 +26,11 @@ public sealed record TimerSettings(TimeSpan Work, TimeSpan ShortBreak, TimeSpan 
     }
 }
 
-public sealed class PhaseCompletedEventArgs(Phase phase, DateTime endedUtc, bool skipped) : EventArgs
+public sealed class PhaseCompletedEventArgs(Phase phase, DateTime startedUtc, DateTime endedUtc, bool skipped) : EventArgs
 {
     public Phase Phase { get; } = phase;
+    /// <summary>When the phase first started running (pauses included in the span to EndedUtc).</summary>
+    public DateTime StartedUtc { get; } = startedUtc;
     public DateTime EndedUtc { get; } = endedUtc;
     /// <summary>True if the phase was ended early with Skip rather than running out.</summary>
     public bool Skipped { get; } = skipped;
@@ -43,6 +45,7 @@ public sealed class PomodoroTimer
     readonly IClock _clock;
     TimeSpan _remainingAtMark;   // time left in this phase when it last started or resumed
     DateTime _markUtc;           // when that was
+    DateTime? _phaseStartedUtc;  // when this phase first started running (null until it has)
     int _breaksStarted;
 
     public PomodoroTimer(IClock clock, TimerSettings? settings = null)
@@ -84,6 +87,7 @@ public sealed class PomodoroTimer
     {
         if (State == TimerState.Running) return;
         _markUtc = _clock.UtcNow;
+        if (State == TimerState.Ready) _phaseStartedUtc = _markUtc;
         State = TimerState.Running;
     }
 
@@ -108,11 +112,13 @@ public sealed class PomodoroTimer
         Tick();
         var now = _clock.UtcNow;
         var ended = Phase;
+        var started = _phaseStartedUtc ?? now;
         bool wasRunning = IsRunning;
         MoveToNextPhase();
         _markUtc = now;
+        _phaseStartedUtc = wasRunning ? now : null;
         if (!wasRunning) State = TimerState.Ready;
-        PhaseCompleted?.Invoke(this, new PhaseCompletedEventArgs(ended, now, skipped: true));
+        PhaseCompleted?.Invoke(this, new PhaseCompletedEventArgs(ended, started, now, skipped: true));
     }
 
     /// <summary>Call regularly while running. Moves through every phase that has run out
@@ -124,9 +130,11 @@ public sealed class PomodoroTimer
             var phaseEnd = _markUtc + _remainingAtMark;
             if (_clock.UtcNow < phaseEnd) return;
             var ended = Phase;
+            var started = _phaseStartedUtc ?? _markUtc;
             MoveToNextPhase();
             _markUtc = phaseEnd;
-            PhaseCompleted?.Invoke(this, new PhaseCompletedEventArgs(ended, phaseEnd, skipped: false));
+            _phaseStartedUtc = phaseEnd;
+            PhaseCompleted?.Invoke(this, new PhaseCompletedEventArgs(ended, started, phaseEnd, skipped: false));
         }
     }
 
