@@ -1,34 +1,71 @@
 namespace TomatoTower.Core;
 
-public enum TimerState { Ready, Running, Paused, Finished }
+public enum Phase { Work, ShortBreak, LongBreak }
 
-/// <summary>One work session that counts down from <see cref="Length"/>.
-/// The time left is worked out from clock timestamps (not by counting ticks), so it stays exact
-/// however often or rarely <see cref="Tick"/> is called.</summary>
+public enum TimerState { Ready, Running, Paused }
+
+/// <summary>Phase lengths. Every <see cref="LongBreakEvery"/>-th break is a long break.</summary>
+public sealed record TimerSettings(TimeSpan Work, TimeSpan ShortBreak, TimeSpan LongBreak, int LongBreakEvery)
+{
+    public static TimerSettings Default { get; } =
+        new(TimeSpan.FromMinutes(25), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), 4);
+
+    public TimeSpan LengthOf(Phase phase) => phase switch
+    {
+        Phase.Work => Work,
+        Phase.ShortBreak => ShortBreak,
+        _ => LongBreak,
+    };
+
+    public void Validate()
+    {
+        if (Work <= TimeSpan.Zero || ShortBreak <= TimeSpan.Zero || LongBreak <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(TimerSettings), "Phase lengths must be positive.");
+        if (LongBreakEvery < 1)
+            throw new ArgumentOutOfRangeException(nameof(LongBreakEvery), "LongBreakEvery must be at least 1.");
+    }
+}
+
+public sealed class PhaseCompletedEventArgs(Phase phase, DateTime endedUtc, bool skipped) : EventArgs
+{
+    public Phase Phase { get; } = phase;
+    public DateTime EndedUtc { get; } = endedUtc;
+    /// <summary>True if the phase was ended early with Skip rather than running out.</summary>
+    public bool Skipped { get; } = skipped;
+}
+
+/// <summary>Work / break cycle: Work, Break, Work, Break, ... with every 4th break a long one.
+/// When a phase runs out the next one starts straight away, timed from the exact moment the
+/// previous one ended. Time left is worked out from clock timestamps (not by counting ticks),
+/// so it stays exact however often or rarely <see cref="Tick"/> is called.</summary>
 public sealed class PomodoroTimer
 {
-    public static readonly TimeSpan DefaultWorkLength = TimeSpan.FromMinutes(25);
-
     readonly IClock _clock;
-    TimeSpan _remainingAtMark;   // time left when the timer last started or resumed
+    TimeSpan _remainingAtMark;   // time left in this phase when it last started or resumed
     DateTime _markUtc;           // when that was
+    int _breaksStarted;
 
-    public PomodoroTimer(IClock clock, TimeSpan length)
+    public PomodoroTimer(IClock clock, TimerSettings? settings = null)
     {
-        if (length <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(length), "Length must be positive.");
+        Settings = settings ?? TimerSettings.Default;
+        Settings.Validate();
         _clock = clock;
-        Length = length;
-        _remainingAtMark = length;
+        _remainingAtMark = Settings.Work;
     }
 
-    public TimeSpan Length { get; }
+    public TimerSettings Settings { get; }
+
+    public Phase Phase { get; private set; } = Phase.Work;
 
     public TimerState State { get; private set; } = TimerState.Ready;
 
     public bool IsRunning => State == TimerState.Running;
 
-    /// <summary>Raised once, from <see cref="Tick"/> or <see cref="Pause"/>, when the countdown reaches zero.</summary>
-    public event EventHandler? Finished;
+    public TimeSpan PhaseLength => Settings.LengthOf(Phase);
+
+    /// <summary>Raised after the timer has moved on to the next phase (so <see cref="Phase"/> is
+    /// already the new one); the event args describe the phase that just ended.</summary>
+    public event EventHandler<PhaseCompletedEventArgs>? PhaseCompleted;
 
     public TimeSpan Remaining
     {
@@ -42,24 +79,20 @@ public sealed class PomodoroTimer
         }
     }
 
-    /// <summary>Starts from Ready, resumes from Paused, or begins a fresh session after Finished.
-    /// Does nothing if already running.</summary>
+    /// <summary>Starts from Ready or resumes from Paused. Does nothing if already running.</summary>
     public void Start()
     {
         if (State == TimerState.Running) return;
-        if (State == TimerState.Finished) _remainingAtMark = Length;
         _markUtc = _clock.UtcNow;
         State = TimerState.Running;
     }
 
-    /// <summary>Freezes the countdown. Does nothing unless running. If the time is already up,
-    /// the session finishes instead of pausing.</summary>
+    /// <summary>Freezes the countdown. Does nothing unless running.</summary>
     public void Pause()
     {
+        Tick();
         if (State != TimerState.Running) return;
-        var left = Remaining;
-        if (left <= TimeSpan.Zero) { Finish(); return; }
-        _remainingAtMark = left;
+        _remainingAtMark = Remaining;
         State = TimerState.Paused;
     }
 
@@ -68,16 +101,46 @@ public sealed class PomodoroTimer
         if (IsRunning) Pause(); else Start();
     }
 
-    /// <summary>Call regularly while running; moves to Finished when the time is up.</summary>
-    public void Tick()
+    /// <summary>Ends the current phase now and moves to the next. If the timer was running the
+    /// next phase starts running; otherwise it waits, full length, for Start.</summary>
+    public void Skip()
     {
-        if (State == TimerState.Running && Remaining <= TimeSpan.Zero) Finish();
+        Tick();
+        var now = _clock.UtcNow;
+        var ended = Phase;
+        bool wasRunning = IsRunning;
+        MoveToNextPhase();
+        _markUtc = now;
+        if (!wasRunning) State = TimerState.Ready;
+        PhaseCompleted?.Invoke(this, new PhaseCompletedEventArgs(ended, now, skipped: true));
     }
 
-    void Finish()
+    /// <summary>Call regularly while running. Moves through every phase that has run out
+    /// (more than one if the tick is very late), each starting when the last one ended.</summary>
+    public void Tick()
     {
-        _remainingAtMark = TimeSpan.Zero;
-        State = TimerState.Finished;
-        Finished?.Invoke(this, EventArgs.Empty);
+        while (State == TimerState.Running)
+        {
+            var phaseEnd = _markUtc + _remainingAtMark;
+            if (_clock.UtcNow < phaseEnd) return;
+            var ended = Phase;
+            MoveToNextPhase();
+            _markUtc = phaseEnd;
+            PhaseCompleted?.Invoke(this, new PhaseCompletedEventArgs(ended, phaseEnd, skipped: false));
+        }
+    }
+
+    void MoveToNextPhase()
+    {
+        if (Phase == Phase.Work)
+        {
+            _breaksStarted++;
+            Phase = _breaksStarted % Settings.LongBreakEvery == 0 ? Phase.LongBreak : Phase.ShortBreak;
+        }
+        else
+        {
+            Phase = Phase.Work;
+        }
+        _remainingAtMark = PhaseLength;
     }
 }

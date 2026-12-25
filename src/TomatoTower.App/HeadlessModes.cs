@@ -17,7 +17,7 @@ static class HeadlessModes
     static (ManualClock clock, MainViewModel vm, MainView view) CreateApp()
     {
         var clock = new ManualClock(TakeStartUtc);
-        var vm = new MainViewModel(new PomodoroTimer(clock, PomodoroTimer.DefaultWorkLength));
+        var vm = new MainViewModel(new PomodoroTimer(clock));
         return (clock, vm, new MainView { DataContext = vm });
     }
 
@@ -28,33 +28,38 @@ static class HeadlessModes
             var sw = Stopwatch.StartNew();
             var (clock, vm, view) = CreateApp();
 
-            // Drive the timer through the same command the button uses.
-            Expect(vm.TimeText == "25:00" && vm.ToggleText == "Start", $"initial state {vm.TimeText} / {vm.ToggleText}");
-            vm.ToggleCommand.Execute(null);
-            clock.Advance(TimeSpan.FromMinutes(1));
-            vm.Refresh();
-            Expect(vm.TimeText == "24:00" && vm.ToggleText == "Pause", $"after 1 min running: {vm.TimeText} / {vm.ToggleText}");
-            vm.ToggleCommand.Execute(null);
-            clock.Advance(TimeSpan.FromMinutes(10));
-            vm.Refresh();
-            Expect(vm.TimeText == "24:00" && vm.ToggleText == "Resume", $"after pausing: {vm.TimeText} / {vm.ToggleText}");
-            vm.ToggleCommand.Execute(null);
-            clock.Advance(TimeSpan.FromMinutes(24));
-            vm.Refresh();
-            Expect(vm.TimeText == "00:00" && vm.Timer.State == TimerState.Finished, $"at the end: {vm.TimeText} / {vm.Timer.State}");
+            void Step(double minutes) { clock.Advance(TimeSpan.FromMinutes(minutes)); vm.Refresh(); }
+            string Shown() => $"{vm.PhaseLabel} {vm.TimeText} [{vm.ToggleText}]";
 
-            var bitmap = FrameRenderer.Render(view, 1280, 720);
+            // Drive the timer through the same commands the buttons use.
+            Expect(Shown() == "Work 25:00 [Start]", $"initial state: {Shown()}");
+            int workPixels = RenderAndCheckColours(view, Phase.Work);
 
-            // The timer digits are drawn in the theme's tomato red. Count only inside the time
-            // display (the Start button is tomato too): if the theme failed to load or the text
-            // did not render, there will be (almost) no pixels of that colour there.
-            var tomato = (Color)view.FindResource("TomatoColor");
-            var digitsArea = view.TimeDisplay.TransformToAncestor(view)
-                .TransformBounds(new System.Windows.Rect(view.TimeDisplay.RenderSize));
-            int timerPixels = CountPixelsNear(bitmap, tomato, tolerance: 24, digitsArea);
-            Expect(timerPixels >= 2000, $"only {timerPixels} timer-coloured pixels in the time display");
+            vm.ToggleCommand.Execute(null);
+            Step(1);
+            Expect(Shown() == "Work 24:00 [Pause]", $"after 1 min running: {Shown()}");
+            vm.ToggleCommand.Execute(null);
+            Step(10);
+            Expect(Shown() == "Work 24:00 [Resume]", $"after pausing: {Shown()}");
+            vm.ToggleCommand.Execute(null);
+            Step(24);
+            Expect(Shown() == "Break 05:00 [Pause]", $"when work runs out: {Shown()}");
+            int breakPixels = RenderAndCheckColours(view, Phase.ShortBreak);
+            Step(5);
+            Expect(Shown() == "Work 25:00 [Pause]", $"when the break runs out: {Shown()}");
 
-            ConsoleOutput.Info($"OK: timer ran, paused and finished; rendered 1280x720 offscreen, {timerPixels} timer pixels, {sw.ElapsedMilliseconds} ms");
+            // Breaks 2, 3 and 4 by skipping; the 4th is long.
+            for (int i = 0; i < 3; i++)
+            {
+                vm.SkipCommand.Execute(null);
+                if (i < 2) vm.SkipCommand.Execute(null);
+            }
+            Expect(Shown() == "Long break 15:00 [Pause]", $"on the 4th break: {Shown()}");
+            int longPixels = RenderAndCheckColours(view, Phase.LongBreak);
+
+            ConsoleOutput.Info($"OK: work -> break -> work, pause, skip and long break all behaved; " +
+                               $"rendered 1280x720 offscreen in each phase colour (digit pixels {workPixels}/{breakPixels}/{longPixels}), " +
+                               $"{sw.ElapsedMilliseconds} ms");
             return 0;
         }
         catch (CheckFailed ex)
@@ -94,7 +99,7 @@ static class HeadlessModes
             }
 
             ConsoleOutput.Info($"OK: wrote {count} frames ({o.Width}x{o.Height}, {o.Fps} fps, speed {o.Speed}x) to {o.FramesDir}; " +
-                               $"timer ended at {vm.TimeText} ({vm.Timer.State})");
+                               $"ended on {vm.PhaseLabel} {vm.TimeText} ({vm.Timer.State})");
             return 0;
         }
         catch (Exception ex)
@@ -104,10 +109,30 @@ static class HeadlessModes
         }
     }
 
-    /// <summary>Presses go through the button's command. Start and Pause only press when
+    /// <summary>Renders the view and checks it is drawn in the phase's colours: the page colour
+    /// in the corner, and enough ink-coloured pixels inside the time display (the buttons are
+    /// left out because they use the same colours). Returns the digit pixel count.</summary>
+    static int RenderAndCheckColours(MainView view, Phase phase)
+    {
+        var bitmap = FrameRenderer.Render(view, 1280, 720);
+        var page = ((SolidColorBrush)view.FindResource($"{phase}PageBrush")).Color;
+        var ink = ((SolidColorBrush)view.FindResource($"{phase}InkBrush")).Color;
+
+        int cornerPixels = CountPixelsNear(bitmap, page, tolerance: 4, new System.Windows.Rect(0, 0, 8, 8));
+        Expect(cornerPixels == 64, $"{phase}: background is not the {phase} page colour");
+
+        var digitsArea = view.TimeDisplay.TransformToAncestor(view)
+            .TransformBounds(new System.Windows.Rect(view.TimeDisplay.RenderSize));
+        int digitPixels = CountPixelsNear(bitmap, ink, tolerance: 24, digitsArea);
+        Expect(digitPixels >= 2000, $"{phase}: only {digitPixels} ink-coloured pixels in the time display");
+        return digitPixels;
+    }
+
+    /// <summary>Presses go through the buttons' commands. Start and Pause only press when
     /// the button would actually do that, so a script can't flip the state by accident.</summary>
     static void PressButton(MainViewModel vm, PressAction action)
     {
+        if (action == PressAction.Skip) { vm.SkipCommand.Execute(null); return; }
         bool running = vm.Timer.IsRunning;
         if (action == PressAction.Toggle
             || (action == PressAction.Start && !running)

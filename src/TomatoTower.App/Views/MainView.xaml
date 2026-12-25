@@ -1,7 +1,8 @@
 <UserControl x:Class="TomatoTower.App.Views.MainView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Background="{StaticResource CreamBrush}"
+             Background="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Page}"
+             Foreground="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
              UseLayoutRounding="True">
     <Grid>
         <Grid.RowDefinitions>
@@ -10,10 +11,19 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" VerticalAlignment="Center">
+            <TextBlock Style="{StaticResource PhaseLabelText}" Margin="0,0,0,-12" Text="{Binding PhaseLabel}" />
             <TextBlock x:Name="TimeDisplay" x:FieldModifier="public"
                        Style="{StaticResource TimerText}" Text="{Binding TimeText}" />
-            <Button Margin="0,4,0,0" Style="{StaticResource PillButton}"
-                    Content="{Binding ToggleText}" Command="{Binding ToggleCommand}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
+                <Button Style="{StaticResource PillButton}"
+                        Background="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
+                        Foreground="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Page}"
+                        Content="{Binding ToggleText}" Command="{Binding ToggleCommand}" />
+                <Button Style="{StaticResource GhostPillButton}" Margin="16,0,0,0"
+                        Foreground="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
+                        BorderBrush="{Binding Phase, Converter={StaticResource PhaseBrush}, ConverterParameter=Ink}"
+                        Content="Skip" Command="{Binding SkipCommand}" />
+            </StackPanel>
         </StackPanel>
 
         <TextBlock Grid.Row="1" Margin="0,0,0,14" Style="{StaticResource FooterText}"

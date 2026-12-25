@@ -1,60 +1,91 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:app="clr-namespace:TomatoTower.App">
     <!-- Flat warm reds: solid fills only, no gradients or shadows. -->
     <Color x:Key="CreamColor">#FFF4EC</Color>
     <Color x:Key="TomatoColor">#E5533D</Color>
     <Color x:Key="DeepRedColor">#B83227</Color>
     <Color x:Key="BrickColor">#8E2A1F</Color>
-    <Color x:Key="MutedColor">#B0786C</Color>
 
     <SolidColorBrush x:Key="CreamBrush" Color="{StaticResource CreamColor}" />
     <SolidColorBrush x:Key="TomatoBrush" Color="{StaticResource TomatoColor}" />
     <SolidColorBrush x:Key="DeepRedBrush" Color="{StaticResource DeepRedColor}" />
     <SolidColorBrush x:Key="BrickBrush" Color="{StaticResource BrickColor}" />
-    <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" />
+
+    <!-- Each phase has a page colour (background) and an ink colour (text and buttons).
+         Keys are "{Phase}PageBrush" / "{Phase}InkBrush"; see PhaseBrushConverter. -->
+    <SolidColorBrush x:Key="WorkPageBrush" Color="{StaticResource CreamColor}" />
+    <SolidColorBrush x:Key="WorkInkBrush" Color="{StaticResource TomatoColor}" />
+    <SolidColorBrush x:Key="ShortBreakPageBrush" Color="{StaticResource TomatoColor}" />
+    <SolidColorBrush x:Key="ShortBreakInkBrush" Color="{StaticResource CreamColor}" />
+    <SolidColorBrush x:Key="LongBreakPageBrush" Color="{StaticResource DeepRedColor}" />
+    <SolidColorBrush x:Key="LongBreakInkBrush" Color="{StaticResource CreamColor}" />
+
+    <app:PhaseBrushConverter x:Key="PhaseBrush" />
 
     <FontFamily x:Key="DisplayFont">Segoe UI Variable Display, Segoe UI</FontFamily>
     <FontFamily x:Key="TextFont">Segoe UI Variable Text, Segoe UI</FontFamily>
 
+    <!-- Text takes its colour from the page's ink (inherited Foreground). -->
     <Style x:Key="TimerText" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
         <Setter Property="FontSize" Value="168" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{StaticResource TomatoBrush}" />
         <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- Flat pill button: tomato, darker on hover, brick when pressed, brick ring for keyboard focus. -->
+    <Style x:Key="PhaseLabelText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="30" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Opacity" Value="0.85" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="FooterText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Opacity" Value="0.7" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Flat pill button. Background is the fill, Foreground the label. Hover and press only
+         change opacity, so it works on every phase colour. Keyboard focus draws a ring in the
+         surrounding ink colour. -->
     <Style x:Key="PillButton" TargetType="Button">
         <Setter Property="Background" Value="{StaticResource TomatoBrush}" />
         <Setter Property="Foreground" Value="{StaticResource CreamBrush}" />
         <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
         <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
         <Setter Property="FontSize" Value="22" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Width" Value="200" />
-        <Setter Property="Height" Value="56" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Height" Value="64" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Pill" CornerRadius="28" BorderThickness="3"
-                            Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border x:Name="Ring" CornerRadius="32" BorderThickness="2" BorderBrush="Transparent" Padding="2">
+                        <Border x:Name="Pill" CornerRadius="28"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Pill" Property="Background" Value="{StaticResource DeepRedBrush}" />
+                            <Setter TargetName="Pill" Property="Opacity" Value="0.88" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Pill" Property="Background" Value="{StaticResource BrickBrush}" />
+                            <Setter TargetName="Pill" Property="Opacity" Value="0.72" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Pill" Property="BorderBrush" Value="{StaticResource BrickBrush}" />
+                            <Setter TargetName="Ring" Property="BorderBrush"
+                                    Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -62,10 +93,11 @@
         </Setter>
     </Style>
 
-    <Style x:Key="FooterText" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
+    <!-- Outlined pill for secondary actions (Skip): transparent fill, ink outline and label. -->
+    <Style x:Key="GhostPillButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource TomatoBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource TomatoBrush}" />
+        <Setter Property="BorderThickness" Value="3" />
     </Style>
 </ResourceDictionary>
